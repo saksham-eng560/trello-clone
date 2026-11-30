@@ -1,4 +1,4 @@
-"""Tables: boards -> lists -> cards.
+"""Tables: users -> boards -> lists -> cards, plus sessions (one per logged-in browser).
 
 ``position`` orders siblings (lists within a board, cards within a list) and is
 always dense: 0..n-1. See app/ordering.py. The (parent, position) uniqueness is
@@ -6,19 +6,43 @@ DEFERRABLE so a transaction may shift neighbours through a temporary duplicate;
 Postgres checks it at COMMIT.
 """
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
+EMAIL_MAX = 254
 NAME_MAX = 200
 TITLE_MAX = 500
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(EMAIL_MAX), unique=True)  # stored lower-case
+    password_hash: Mapped[str] = mapped_column(String(255))  # Argon2id, see app/auth.py
+
+
+class UserSession(Base):
+    """A logged-in browser. Only the SHA-256 of the cookie's token is stored, so a
+    copy of this table cannot be used to log in."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Board(Base):
     __tablename__ = "boards"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(NAME_MAX))
 
     lists: Mapped[list["BoardList"]] = relationship(

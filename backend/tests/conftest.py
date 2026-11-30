@@ -3,6 +3,8 @@
 The suite drops and recreates every table, so it only runs against a database
 whose name contains "test", and never against the database DATABASE_URL names
 (comparing hosts loosely: Neon's -pooler host and the direct host are one database).
+
+Every test starts with empty tables and ``client`` logged in as a fresh user.
 """
 
 import os
@@ -56,6 +58,25 @@ def _use_test_database() -> None:
 _use_test_database()
 
 
+def log_in(client, email):
+    """Create a user and a session directly (skipping password hashing, which is slow
+    on purpose) and give ``client`` the session cookie. Returns the user's id."""
+    from app import auth
+    from app.db import SessionLocal
+    from app.models import User
+
+    with SessionLocal() as session:
+        user = User(email=email, password_hash="not-a-real-hash")
+        session.add(user)
+        session.flush()
+        token = auth.start_session(session, user)
+        session.commit()
+        user_id = user.id
+    client.cookies.clear()
+    client.cookies.set(auth.COOKIE_NAME, token)
+    return user_id
+
+
 @pytest.fixture(scope="session")
 def client():
     from app.db import Base, engine
@@ -74,7 +95,44 @@ def engine(client):
 
 
 @pytest.fixture(autouse=True)
-def _empty_tables(engine):
+def _fresh_state(engine, client):
+    from app.ratelimit import limiter
+
     with engine.begin() as conn:
         conn.execute(text("SET LOCAL lock_timeout = '5s'"))  # fail fast, never hang
-        conn.execute(text("TRUNCATE boards, lists, cards RESTART IDENTITY CASCADE"))
+        conn.execute(
+            text("TRUNCATE users, sessions, boards, lists, cards RESTART IDENTITY CASCADE")
+        )
+    limiter.reset()
+    log_in(client, "owner@example.com")
+
+
+@pytest.fixture
+def new_client(client):
+    """Factory for extra clients (closed after the test). They skip the lifespan:
+    the session-scoped ``client`` already created the tables."""
+    from app.main import app
+
+    made = []
+
+    def make(asgi_app=None, **kwargs):
+        made.append(TestClient(asgi_app or app, **kwargs))
+        return made[-1]
+
+    yield make
+    for extra in made:
+        extra.close()
+
+
+@pytest.fixture
+def other_client(new_client):
+    """A second, separately logged-in user."""
+    other = new_client()
+    log_in(other, "intruder@example.com")
+    return other
+
+
+@pytest.fixture
+def anon_client(new_client):
+    """No session cookie at all."""
+    return new_client()

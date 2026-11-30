@@ -30,5 +30,9 @@ def test_api_routes_are_published(client):
         "/api/lists/{list_id}",
         "/api/cards",
         "/api/cards/{card_id}",
+        "/api/auth/signup",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/me",
         "/api/health",
     } <= set(paths)

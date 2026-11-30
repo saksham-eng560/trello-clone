@@ -21,13 +21,18 @@ browser ──HTTPS──> FastAPI (Render, 1 worker) ──SQLAlchemy/psycopg�
 | `backend/app/models.py` | `boards`, `lists`, `cards` tables and their integrity constraints |
 | `backend/app/schemas.py` | Request/response bodies, validation limits |
 | `backend/app/ordering.py` | Dense positions, moves, gap closing, row locking (no HTTP code) |
-| `backend/app/routers/*.py` | HTTP endpoints: validate, lock, call `ordering`, commit, map errors |
-| `backend/tests/` | 99 tests against a real Postgres (see Testing) |
+| `backend/app/auth.py` | Password hashing (Argon2id), sessions, the session cookie, `CurrentUser` dependency |
+| `backend/app/access.py` | Ownership lookups: `own_board`, `own_list`, `own_card` (other users' data → 404) |
+| `backend/app/ratelimit.py` | slowapi limiter keyed on the client IP (login, signup; AI on Day 3) |
+| `backend/app/routers/*.py` | HTTP endpoints: validate, check ownership, lock, call `ordering`, commit |
+| `backend/tests/` | 155 tests against a real Postgres (see Testing) |
 
 ## Data model
 
 ```
-boards(id, name)
+users   (id, email UNIQUE lower-case, password_hash)
+sessions(id, token_hash UNIQUE, user_id → users ON DELETE CASCADE, expires_at)
+boards(id, owner_id → users ON DELETE CASCADE, name)
 lists (id, board_id → boards ON DELETE CASCADE, name, position)   UNIQUE(board_id, position) DEFERRABLE
 cards (id, list_id  → lists  ON DELETE CASCADE, title, position)  UNIQUE(list_id, position)  DEFERRABLE
 CHECK (position >= 0) on both
@@ -42,10 +47,19 @@ constraint is the safety net under the application logic.
 All bodies are JSON. Text is trimmed; blank text is a 422. Unknown fields are a 422,
 so a typo cannot be silently ignored.
 
+Every route except `/api/health` and the four `/api/auth/*` routes needs a
+logged-in session (401 `{"detail":"Not logged in"}` otherwise), and only ever sees
+the current user's boards. Another user's board, list or card is a 404, the same
+as one that does not exist.
+
 | Method & path | Body | Success | Errors |
 |---|---|---|---|
-| `GET /api/health` | | 200 `{"status":"ok"}` (no DB access) | |
-| `GET /api/boards` | | 200 `[{id, name}]` by id | |
+| `GET /api/health` | | 200 `{"status":"ok"}` (no DB access, no login) | |
+| `POST /api/auth/signup` | `{email, password}` (8–128 chars) | 201 `{id, email}` + session cookie | 409 taken, 422, 429, 503 |
+| `POST /api/auth/login` | `{email, password}` | 200 `{id, email}` + session cookie | 401 `Wrong email or password`, 422, 429, 503 |
+| `POST /api/auth/logout` | | 204, cookie cleared, session row deleted | |
+| `GET /api/auth/me` | | 200 `{id, email}` | 401 |
+| `GET /api/boards` | | 200 `[{id, name}]` (yours), by id | |
 | `POST /api/boards` | `{name}` (1–200) | 201 `{id, name}` | 422 |
 | `GET /api/boards/{id}` | | 200 `{id, name, lists:[{id, board_id, name, position, cards:[{id, list_id, title, position}]}]}`, all ordered | 404, 422 |
 | `PATCH /api/boards/{id}` | `{name}` | 200 `{id, name}` | 404, 422 |
@@ -84,12 +98,50 @@ Worked example, list `[a, b, c, d]`:
 
 ### Error shapes (for the Day 2 fetch wrapper)
 
-* 404 and 409: `{"detail": "Card 7 not found"}`, where `detail` is a **string**.
+* 401, 404, 409, 429 and 503: `{"detail": "Card 7 not found"}`, where `detail` is a **string**.
 * 422 (FastAPI default): `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}`, where `detail` is a **list**.
 * An unexpected 500 is plain text, not JSON.
 
 Normalise this in one place: `typeof detail === "string" ? detail : detail.map(e => e.msg).join("; ")`,
 and fall back to the status text when the body is not JSON.
+
+## Authentication
+
+* **Passwords:** Argon2id at OWASP's minimum profile (19 MiB, 2 passes). At most two
+  hashes run at once, which protects the 512 MB instance. A request that waits more
+  than 5 s for a slot gets a 503 rather than holding a worker thread. Emails are
+  trimmed and lower-cased. Passwords are never trimmed.
+* **Sessions:** a 256-bit random token lives in a `session` cookie: `HttpOnly`,
+  `SameSite=Strict`, `Secure` when the request came over HTTPS (on Render, uvicorn
+  reads `X-Forwarded-Proto`), and lasting 30 days.
+  * The database stores only `sha256(token)`, so a leaked table cannot log anyone in.
+  * Logout deletes that one row, so the token is revoked at once and other devices
+    stay logged in.
+  * Expired rows are purged at every login.
+  * Server-side sessions were chosen over a JWT because they can be revoked and
+    need no signing secret to manage.
+* **Enumeration:**
+  * Login gives the same 401 for an unknown email and a wrong password.
+  * An unknown email still runs one hash, so response timing gives nothing away.
+  * Signup does reveal a taken email (409). That is the usual trade-off without
+    email verification.
+* **Rate limits** (slowapi, in memory, one worker): signup 5/min and login 10/min per
+  client IP, answering 429 with `Retry-After: 60`. The IP is the **last**
+  `X-Forwarded-For` entry, the one Render's proxy appends. This is unverified until
+  the first deploy, so check the real header then.
+* **CSRF:** `SameSite=Strict` stops other sites from sending the cookie. Writes also
+  need a JSON body, which a cross-site form cannot send without a CORS preflight,
+  and there is no CORS. No GET changes state.
+* **422 bodies** no longer echo the submitted input, so a rejected password is never
+  sent back.
+
+**For the Day 2 SPA:**
+* The HTML is public. On load, call `GET /api/auth/me`: a 200 means show the app, a
+  401 means show the login form.
+* Treat a 401 from any *data* call as "logged out". Do **not** apply that handling to
+  `POST /api/auth/login` and `/signup`, whose 401/409/422 must reach the form.
+* Plain-http development through Vite's proxy gets a non-`Secure` cookie, which
+  browsers store on `localhost`.
 
 ## Concurrency
 
@@ -143,8 +195,12 @@ the re-read, the 409 check or a parent filter is removed.
 
 ## Known limitations (deliberate for a demo)
 
-* No auth: anyone with the URL can edit or delete anything. The brief's bonus was the AI summary, not roles.
-* No request-size cap or general rate limit. Day 3 adds a rate limit on `/api/ai/*` only.
+* No email verification, password reset, "log out everywhere" or account deletion.
+  There is no sharing either: a board has exactly one user (roles were the brief's
+  other bonus option).
+* Rate limits are per IP in process memory: they reset on restart, and many users
+  behind one NAT share a bucket. There is no per-email lockout.
+* No request-size cap or general rate limit on the board routes. Day 3 adds one for `/api/ai/*`.
 * `GET /api/boards` and `GET /api/boards/{id}` are unpaginated.
 * `create_all` never alters existing tables. After a model change, recreate the Neon database (there is no real data yet).
 * Error bodies have two shapes (see above).

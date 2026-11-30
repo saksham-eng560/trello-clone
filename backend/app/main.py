@@ -1,9 +1,13 @@
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 
 from app.db import Base, engine
-from app.routers import boards, cards, lists
+from app.ratelimit import limiter, too_many_requests
+from app.routers import auth, boards, cards, lists
 
 
 @asynccontextmanager
@@ -23,8 +27,19 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/api/openapi.json",
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, too_many_requests)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_failed(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422 body minus the echoed input, which may be a password."""
+    errors = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+    return JSONResponse({"detail": errors}, status_code=422)
+
 
 api = APIRouter(prefix="/api")
+api.include_router(auth.router)
 api.include_router(boards.router)
 api.include_router(lists.router)
 api.include_router(cards.router)

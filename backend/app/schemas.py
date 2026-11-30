@@ -9,7 +9,7 @@ from typing import Annotated, Self
 from fastapi import Path
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.models import NAME_MAX, TITLE_MAX
+from app.models import EMAIL_MAX, NAME_MAX, TITLE_MAX
 
 # Ids are 32-bit INTEGER columns. A larger number cannot match a row, and Postgres
 # rejects the comparison outright (a 500), so refuse it up front with a 422.
@@ -22,6 +22,20 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 # Target slot among siblings (0 = first). Values past the end mean "last".
 Index = Annotated[int, Field(ge=0)]
 
+# Emails are trimmed and lower-cased so "A@x.com" and "a@x.com" are one account.
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=EMAIL_MAX,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    ),
+]
+# Passwords are never trimmed. The upper bound keeps hashing cost bounded.
+NewPassword = Annotated[str, StringConstraints(min_length=8, max_length=128)]
+Password = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
 
 class _Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -33,6 +47,16 @@ class _Patch(_Input):
         if all(value is None for value in self.model_dump().values()):
             raise ValueError("provide at least one field to change")
         return self
+
+
+class SignupBody(_Input):
+    email: Email
+    password: NewPassword
+
+
+class LoginBody(_Input):
+    email: Email
+    password: Password
 
 
 class BoardCreate(_Input):
@@ -66,6 +90,11 @@ class CardUpdate(_Patch):
 
 class _Output(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class UserOut(_Output):
+    id: int
+    email: str
 
 
 class CardOut(_Output):
