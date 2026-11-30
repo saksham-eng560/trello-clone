@@ -181,6 +181,8 @@ the re-read, the 409 check or a parent filter is removed.
   Found on the Neon test run: the network dropped a connection silently mid-query,
   and with no keepalives the client waited for the reply for over an hour.
   `pool_pre_ping` cannot help there, because it only checks a connection at checkout.
+  This only catches a network that has gone silent. A slow query on a healthy
+  connection is not bounded, because there is no `statement_timeout`.
 * `/api/health` does not touch the DB, so health checks never keep Neon awake.
 * Start command: `--workers 1` (Render sets `WEB_CONCURRENCY`) and `--forwarded-allow-ips='*'` (verified: redirects use `https://` behind the proxy).
 * Python is pinned by `.python-version` (3.12). Render's default became 3.14 on 2026-11-03.

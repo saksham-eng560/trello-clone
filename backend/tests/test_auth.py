@@ -262,6 +262,15 @@ def test_rate_limited_answer_says_when_to_retry(anon_client):
     assert response.headers["retry-after"] == "60"
 
 
+def test_the_limit_lifts_after_the_minute_it_promises(anon_client, limiter_clock):
+    for _ in range(10):
+        login(anon_client, password="wrong password")
+    limiter_clock(59)
+    assert login(anon_client).status_code == 429
+    limiter_clock(1)
+    assert login(anon_client).status_code == 401
+
+
 def test_overlong_login_password_is_rejected_before_any_hashing(anon_client, monkeypatch):
     from app import auth
 
