@@ -177,6 +177,10 @@ the re-read, the 409 check or a parent filter is removed.
 * `pool_pre_ping=True`, `pool_recycle=300`: Neon scales to zero after 5 idle minutes and drops connections.
 * `prepare_threshold=None`: Neon's pooled URL is PgBouncer in transaction mode, so there are no server-side prepared statements.
 * `connect_timeout=10`, pool of 5 + 5 overflow for a single worker.
+* TCP keepalives (probe after 30 s idle, 3 × 10 s) and, on Linux, `tcp_user_timeout=60s`.
+  Found on the Neon test run: the network dropped a connection silently mid-query,
+  and with no keepalives the client waited for the reply for over an hour.
+  `pool_pre_ping` cannot help there, because it only checks a connection at checkout.
 * `/api/health` does not touch the DB, so health checks never keep Neon awake.
 * Start command: `--workers 1` (Render sets `WEB_CONCURRENCY`) and `--forwarded-allow-ips='*'` (verified: redirects use `https://` behind the proxy).
 * Python is pinned by `.python-version` (3.12). Render's default became 3.14 on 2026-11-03.

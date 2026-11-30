@@ -21,6 +21,16 @@ engine = create_engine(
         # transactions can land on different server connections. Never auto-prepare
         # statements, so a "prepared statement does not exist" error cannot happen.
         "prepare_threshold": None,
+        # A connection the network drops silently (no FIN/RST) would otherwise
+        # leave a query waiting for a reply forever, holding a worker thread.
+        # Keepalive probes turn that into an error after about a minute.
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 3,
+        # Linux only (Render); ignored elsewhere. Covers the case keepalives
+        # cannot: data we sent that is never acknowledged.
+        "tcp_user_timeout": 60_000,
     },
 )
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
