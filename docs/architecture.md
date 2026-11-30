@@ -25,7 +25,7 @@ browser ──HTTPS──> FastAPI (Render, 1 worker) ──SQLAlchemy/psycopg�
 | `backend/app/access.py` | Ownership lookups: `own_board`, `own_list`, `own_card` (other users' data → 404) |
 | `backend/app/ratelimit.py` | slowapi limiter keyed on the client IP (login, signup; AI on Day 3) |
 | `backend/app/routers/*.py` | HTTP endpoints: validate, check ownership, lock, call `ordering`, commit |
-| `backend/tests/` | 155 tests against a real Postgres (see Testing) |
+| `backend/tests/` | 156 tests against a real Postgres (see Testing) |
 
 ## Data model
 
@@ -171,6 +171,31 @@ another request may have changed it in the meantime:
 holds a lock from a second connection, waits until the request blocks, changes
 the data, then releases. Mutation checks confirmed the tests fail if the locks,
 the re-read, the 409 check or a parent filter is removed.
+
+## Testing
+
+```
+cd backend && .venv/bin/python -m pytest -q
+```
+
+The suite needs `TEST_DATABASE_URL` (see `.env.example`). It wipes that database,
+so it refuses to run unless the database name contains `test` and differs from
+`DATABASE_URL`. It passes on Postgres 16, on Postgres 18, and on Postgres 18 behind
+PgBouncer in transaction mode (Neon's setup), in 11–13 s each.
+
+Two lessons from running it against Neon from far away:
+
+* **Count requests, not seconds.** The rate limit is a 60 s window. Over a slow link,
+  eleven logins took longer than that, so the window reset mid-test. The tests now
+  freeze the limiter's clock (`limiter_clock` in `conftest.py`) and move it on explicitly.
+* **`pg_stat_activity` is a per-transaction snapshot.** The race tests poll it to see
+  when a request is blocked. They must end the transaction between polls, or they keep
+  re-reading the first, stale picture. Directly connected, the request was always
+  blocked before the first poll, which hid the bug; through PgBouncer it was not.
+
+Against Neon the suite takes over an hour from India (about 0.25 s per round trip),
+and the route there sometimes drops connections for half a minute. A test that fails
+with `OperationalError` there failed on the network, not on the code: rerun it.
 
 ## Neon and Render specifics
 
