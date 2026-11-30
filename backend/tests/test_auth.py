@@ -1,5 +1,8 @@
 """Signup, login, logout, sessions, and that users only ever see their own boards."""
 
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from sqlalchemy import text
 
@@ -34,9 +37,10 @@ def test_session_cookie_is_httponly_and_samesite_strict(anon_client):
 
 @pytest.mark.parametrize(("forwarded_proto", "secure"), [("https", True), (None, False)])
 def test_secure_flag_follows_the_proxy_scheme(new_client, forwarded_proto, secure):
-    """On Render, uvicorn's proxy-headers middleware (--forwarded-allow-ips='*' in
-    render.yaml) turns X-Forwarded-Proto: https into the request scheme. The logout
-    cookie must carry the same attributes, or browsers keep the old one."""
+    """On Vercel, the uvicorn that runs the app has proxy headers on and trusts the
+    platform, so X-Forwarded-Proto: https becomes the request scheme (modelled here
+    with uvicorn's middleware). The logout cookie must carry the same attributes, or
+    browsers keep the old one."""
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
     from app.main import app
@@ -223,9 +227,10 @@ def test_login_is_rate_limited_per_client(anon_client):
     }
 
 
-def test_rate_limit_uses_the_address_render_appended(anon_client):
-    """The last X-Forwarded-For entry is the one Render's proxy added; a client can
-    put anything in front of it, so changing the first entry must not reset the limit."""
+def test_rate_limit_uses_the_last_forwarded_address(anon_client):
+    """Vercel sends only the client's address; behind a proxy that appends instead, a
+    client can put anything in front of it. Changing an earlier entry must not reset
+    the limit."""
     for i in range(10):
         headers = {"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7"}
         anon_client.post(
@@ -269,6 +274,29 @@ def test_the_limit_lifts_after_the_minute_it_promises(anon_client, limiter_clock
     assert login(anon_client).status_code == 429
     limiter_clock(1)
     assert login(anon_client).status_code == 401
+
+
+def test_simultaneous_logins_are_counted_exactly(anon_client):
+    """The count lives in one database row that every instance updates atomically, so
+    twenty logins at once from one address get exactly ten tries, not ten each."""
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        statuses = list(pool.map(lambda _: login(anon_client, password="x").status_code, range(20)))
+    assert Counter(statuses) == {401: 10, 429: 10}
+
+
+def test_old_windows_are_tidied_away(anon_client, engine, limiter_clock):
+    from app import ratelimit
+
+    now = ratelimit._now()
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO rate_limits VALUES ('login:old', :t, 3), ('login:recent', :r, 3)"),
+            {"t": now - 3601, "r": now - 30},
+        )
+    login(anon_client)
+    with engine.connect() as conn:
+        left = set(conn.execute(text("SELECT bucket FROM rate_limits")).scalars())
+    assert left == {"login:recent", "login:testclient"}
 
 
 def test_overlong_login_password_is_rejected_before_any_hashing(anon_client, monkeypatch):

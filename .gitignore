@@ -1,4 +1,4 @@
-# Secrets: real values live only in .env locally and in Render's env settings.
+# Secrets: real values live only in .env locally and in Vercel's environment variables.
 .env
 .env.*
 !.env.example

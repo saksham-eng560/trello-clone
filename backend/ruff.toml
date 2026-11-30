@@ -1,0 +1,6 @@
+# Not in pyproject.toml on purpose (see pytest.ini).
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

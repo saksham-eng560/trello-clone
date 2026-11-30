@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def normalize_db_url(url: str) -> str:
-    """Neon and Render hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the
+    """Neon hands out postgres:// or postgresql:// URLs; SQLAlchemy needs the
     driver named explicitly to use psycopg 3 instead of looking for psycopg2."""
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):

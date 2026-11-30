@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from app import auth
@@ -6,15 +6,18 @@ from app.auth import CurrentUser
 from app.db import SessionDep
 from app.errors import conflict
 from app.models import User
-from app.ratelimit import limiter
+from app.ratelimit import limit
 from app.schemas import LoginBody, SignupBody, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-# slowapi needs `request` in the signature and its decorator *below* the route's.
-@router.post("/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-@limiter.limit("5/minute")
+@router.post(
+    "/signup",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit("signup", attempts=5))],
+)
 def signup(request: Request, response: Response, body: SignupBody, session: SessionDep):
     """Create an account and log it in."""
     user = User(email=body.email, password_hash=auth.hash_password(body.password))
@@ -29,8 +32,7 @@ def signup(request: Request, response: Response, body: SignupBody, session: Sess
     return user
 
 
-@router.post("/login", response_model=UserOut)
-@limiter.limit("10/minute")
+@router.post("/login", response_model=UserOut, dependencies=[Depends(limit("login", attempts=10))])
 def login(request: Request, response: Response, body: LoginBody, session: SessionDep):
     user = auth.authenticate(session, body.email, body.password)
     if user is None:  # one message for both cases, so emails cannot be probed

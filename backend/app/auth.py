@@ -96,7 +96,7 @@ def end_session(session: Session, token: str) -> None:
 
 
 def _cookie_options(request: Request) -> dict:
-    # Behind Render's proxy the scheme is https (uvicorn --forwarded-allow-ips);
+    # On Vercel the scheme is https (its uvicorn applies X-Forwarded-Proto);
     # plain-http local development must not set Secure or browsers drop the cookie.
     return {"httponly": True, "samesite": "strict", "secure": request.url.scheme == "https"}
 

@@ -28,8 +28,8 @@ engine = create_engine(
         "keepalives_idle": 30,
         "keepalives_interval": 10,
         "keepalives_count": 3,
-        # Linux only (Render); ignored elsewhere. Covers the case keepalives
-        # cannot: data we sent that is never acknowledged.
+        # Linux only (Vercel's functions run Linux); ignored elsewhere. Covers the
+        # case keepalives cannot: data we sent that is never acknowledged.
         "tcp_user_timeout": 60_000,
     },
 )

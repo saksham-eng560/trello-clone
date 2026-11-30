@@ -1,15 +1,19 @@
 # Architecture (backend, Day 1)
 
 A Trello-style board API: **FastAPI + SQLAlchemy 2 (sync) + psycopg 3 + Postgres**.
-In production it is one Render free web service talking to Neon's free Postgres.
-On Day 2 the React app is built to static files and served by the same process, so
-there is one deploy and no CORS.
+In production it runs on Vercel (Hobby) as a Python function in `iad1`
+(Washington, D.C.), next to Neon's free Postgres in AWS us-east-1. The React app
+(Day 2) will be served from the same domain, so there is no CORS.
 
 ```
-browser ──HTTPS──> FastAPI (Render, 1 worker) ──SQLAlchemy/psycopg──> Postgres (Neon)
+browser ──HTTPS──> Vercel ──> FastAPI function(s), iad1 ──SQLAlchemy/psycopg──> Postgres (Neon, us-east-1)
                    /api/...   JSON API
                    /*         React app (Day 2)
 ```
+
+Vercel may run **several instances at once** and creates and freezes them as traffic
+comes and goes. So nothing that must hold across requests lives in process memory:
+sessions and rate-limit counters are rows in Postgres.
 
 ## Files
 
@@ -23,7 +27,7 @@ browser ──HTTPS──> FastAPI (Render, 1 worker) ──SQLAlchemy/psycopg�
 | `backend/app/ordering.py` | Dense positions, moves, gap closing, row locking (no HTTP code) |
 | `backend/app/auth.py` | Password hashing (Argon2id), sessions, the session cookie, `CurrentUser` dependency |
 | `backend/app/access.py` | Ownership lookups: `own_board`, `own_list`, `own_card` (other users' data → 404) |
-| `backend/app/ratelimit.py` | slowapi limiter keyed on the client IP (login, signup; AI on Day 3) |
+| `backend/app/ratelimit.py` | Per-client limits counted in Postgres, keyed on the client IP (login, signup; AI on Day 3) |
 | `backend/app/routers/*.py` | HTTP endpoints: validate, check ownership, lock, call `ordering`, commit |
 | `backend/tests/` | 156 tests against a real Postgres (see Testing) |
 
@@ -112,8 +116,8 @@ and fall back to the status text when the body is not JSON.
   than 5 s for a slot gets a 503 rather than holding a worker thread. Emails are
   trimmed and lower-cased. Passwords are never trimmed.
 * **Sessions:** a 256-bit random token lives in a `session` cookie: `HttpOnly`,
-  `SameSite=Strict`, `Secure` when the request came over HTTPS (on Render, uvicorn
-  reads `X-Forwarded-Proto`), and lasting 30 days.
+  `SameSite=Strict`, `Secure` when the request came over HTTPS (on Vercel, the
+  uvicorn that runs the app reads `X-Forwarded-Proto`), and lasting 30 days.
   * The database stores only `sha256(token)`, so a leaked table cannot log anyone in.
   * Logout deletes that one row, so the token is revoked at once and other devices
     stay logged in.
@@ -125,10 +129,17 @@ and fall back to the status text when the body is not JSON.
   * An unknown email still runs one hash, so response timing gives nothing away.
   * Signup does reveal a taken email (409). That is the usual trade-off without
     email verification.
-* **Rate limits** (slowapi, in memory, one worker): signup 5/min and login 10/min per
-  client IP, answering 429 with `Retry-After: 60`. The IP is the **last**
-  `X-Forwarded-For` entry, the one Render's proxy appends. This is unverified until
-  the first deploy, so check the real header then.
+* **Rate limits:** signup 5/min and login 10/min per client IP, answering 429 with
+  `Retry-After` (60 s after the first attempt).
+  * Counted in Postgres (`rate_limits`, one row per limit and client) by a single
+    `INSERT … ON CONFLICT DO UPDATE`. That makes the count exact even when requests
+    land on different Vercel instances at the same moment. A counter in memory would
+    give each instance its own 10 tries, and every deploy would reset it.
+  * The check commits on its own before the route runs, so a failed login still counts.
+  * The IP is the **last** `X-Forwarded-For` entry. Vercel replaces that header with
+    the client's address, so on Vercel it is the only entry. (Behind a proxy that
+    appends instead, the first entries are whatever the client typed.)
+  * Windows over an hour old are deleted as requests come in.
 * **CSRF:** `SameSite=Strict` stops other sites from sending the cookie. Writes also
   need a JSON body, which a cross-site form cannot send without a CORS preflight,
   and there is no CORS. No GET changes state.
@@ -187,7 +198,8 @@ Two lessons from running it against Neon from far away:
 
 * **Count requests, not seconds.** The rate limit is a 60 s window. Over a slow link,
   eleven logins took longer than that, so the window reset mid-test. The tests now
-  freeze the limiter's clock (`limiter_clock` in `conftest.py`) and move it on explicitly.
+  freeze the limiter's clock (`limiter_clock` in `conftest.py`, which replaces
+  `app.ratelimit._now`) and move it on explicitly.
 * **`pg_stat_activity` is a per-transaction snapshot.** The race tests poll it to see
   when a request is blocked. They must end the transaction between polls, or they keep
   re-reading the first, stale picture. Directly connected, the request was always
@@ -197,11 +209,11 @@ Against Neon the suite takes over an hour from India (about 0.25 s per round tri
 and the route there sometimes drops connections for half a minute. A test that fails
 with `OperationalError` there failed on the network, not on the code: rerun it.
 
-## Neon and Render specifics
+## Neon and Vercel specifics
 
 * `pool_pre_ping=True`, `pool_recycle=300`: Neon scales to zero after 5 idle minutes and drops connections.
 * `prepare_threshold=None`: Neon's pooled URL is PgBouncer in transaction mode, so there are no server-side prepared statements.
-* `connect_timeout=10`, pool of 5 + 5 overflow for a single worker.
+* `connect_timeout=10`, a pool of 5 + 5 overflow per instance. Neon's pooler (PgBouncer) allows 10,000 client connections, so many instances are fine.
 * TCP keepalives (probe after 30 s idle, 3 × 10 s) and, on Linux, `tcp_user_timeout=60s`.
   Found on the Neon test run: the network dropped a connection silently mid-query,
   and with no keepalives the client waited for the reply for over an hour.
@@ -209,8 +221,18 @@ with `OperationalError` there failed on the network, not on the code: rerun it.
   This only catches a network that has gone silent. A slow query on a healthy
   connection is not bounded, because there is no `statement_timeout`.
 * `/api/health` does not touch the DB, so health checks never keep Neon awake.
-* Start command: `--workers 1` (Render sets `WEB_CONCURRENCY`) and `--forwarded-allow-ips='*'` (verified: redirects use `https://` behind the proxy).
-* Python is pinned by `.python-version` (3.12). Render's default became 3.14 on 2026-11-03.
+* Vercel project: Root Directory `backend`, framework preset FastAPI (it finds `app` in
+  `app/main.py`), `backend/vercel.json` pins the region to `iad1` and caps a request at 30 s.
+* Dependencies come from `backend/requirements.txt`. There is deliberately **no**
+  `pyproject.toml` in `backend/`: Vercel's build reads one before `requirements.txt`,
+  and one without a dependency list makes it install nothing (the build still passes,
+  then every request fails on `import fastapi`). pytest and ruff settings live in
+  `pytest.ini` and `ruff.toml` instead.
+* Python 3.12 is pinned by `backend/.python-version`. Vercel only reads that file inside
+  `backend/`, so a pin at the repo root would be ignored.
+* Startup (`create_all`) runs once per instance, at its cold start.
+* `DATABASE_URL` (Neon's pooled string) is set in the Vercel project's environment
+  variables, never in the repo.
 
 ## Decisions and rejected alternatives
 
@@ -222,6 +244,8 @@ with `OperationalError` there failed on the network, not on the code: rerun it.
 | All routes under `/api` | The SPA owns every other path, there is one Vite proxy rule, and a typo returns a JSON 404, not `index.html` | API at the root (collides with client routes like `/boards/1`) |
 | Sync SQLAlchemy | Simpler to read and explain; FastAPI runs sync endpoints in a threadpool | Async engine |
 | `create_all` on startup | No migration tool on a 3-day clock | Alembic (listed as an improvement; schema frozen after Day 2) |
+| Rate-limit counters in Postgres | Exact across Vercel instances; no new service or secret; testable with the rest of the suite | In-memory slowapi (per instance on Vercel) · Upstash Redis (another account and secret) · Vercel WAF rule (Hobby allows one, so signup would stay unprotected) |
+| Vercel | Functions start in about a second; Render's free instance sleeps after 15 min and takes about a minute to wake | Render free web service (the original plan) |
 | Cross-board card moves allowed | Trello allows it; there is no extra query | Forbidding it (the UI never does it anyway) |
 
 ## Known limitations (deliberate for a demo)
@@ -229,8 +253,8 @@ with `OperationalError` there failed on the network, not on the code: rerun it.
 * No email verification, password reset, "log out everywhere" or account deletion.
   There is no sharing either: a board has exactly one user (roles were the brief's
   other bonus option).
-* Rate limits are per IP in process memory: they reset on restart, and many users
-  behind one NAT share a bucket. There is no per-email lockout.
+* Rate limits are per IP: many users behind one NAT share a bucket. There is no
+  per-email lockout.
 * No request-size cap or general rate limit on the board routes. Day 3 adds one for `/api/ai/*`.
 * `GET /api/boards` and `GET /api/boards/{id}` are unpaginated.
 * `create_all` never alters existing tables. After a model change, recreate the Neon database (there is no real data yet).

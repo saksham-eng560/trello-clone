@@ -9,7 +9,6 @@ Every test starts with empty tables and ``client`` logged in as a fresh user.
 
 import os
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -97,14 +96,14 @@ def engine(client):
 
 @pytest.fixture(autouse=True)
 def _fresh_state(engine, client):
-    from app.ratelimit import limiter
-
     with engine.begin() as conn:
         conn.execute(text("SET LOCAL lock_timeout = '5s'"))  # fail fast, never hang
         conn.execute(
-            text("TRUNCATE users, sessions, boards, lists, cards RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE users, sessions, boards, lists, cards, rate_limits "
+                "RESTART IDENTITY CASCADE"
+            )
         )
-    limiter.reset()
     log_in(client, "owner@example.com")
 
 
@@ -114,10 +113,10 @@ def limiter_clock(monkeypatch):
     (Neon from far away) eleven logins can take longer than that, so the window
     reset mid-test and the 11th login was not limited. Freeze the limiter's clock:
     the tests count requests, not seconds. Returns a function that moves it on."""
-    import limits.storage.memory as memory
+    from app import ratelimit
 
-    now = [memory.time.time()]
-    monkeypatch.setattr(memory, "time", SimpleNamespace(time=lambda: now[0]))
+    now = [ratelimit._now()]
+    monkeypatch.setattr(ratelimit, "_now", lambda: now[0])
 
     def advance(seconds):
         now[0] += seconds

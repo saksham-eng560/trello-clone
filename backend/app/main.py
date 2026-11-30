@@ -3,10 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from slowapi.errors import RateLimitExceeded
 
 from app.db import Base, engine
-from app.ratelimit import limiter, too_many_requests
 from app.routers import auth, boards, cards, lists
 
 
@@ -27,8 +25,6 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/api/openapi.json",
 )
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, too_many_requests)
 
 
 @app.exception_handler(RequestValidationError)

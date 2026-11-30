@@ -8,7 +8,7 @@ Postgres checks it at COMMIT.
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, Double, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -36,6 +36,17 @@ class UserSession(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RateLimit(Base):
+    """One client's current window for one limit (see app/ratelimit.py). In the database,
+    not in memory, because every serverless instance must see the same count."""
+
+    __tablename__ = "rate_limits"
+
+    bucket: Mapped[str] = mapped_column(String(100), primary_key=True)  # "login:203.0.113.7"
+    started: Mapped[float] = mapped_column(Double, index=True)  # Unix time of the first hit
+    hits: Mapped[int]
 
 
 class Board(Base):
