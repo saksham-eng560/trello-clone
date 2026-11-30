@@ -1,0 +1,150 @@
+# Architecture (backend, Day 1)
+
+A Trello-style board API: **FastAPI + SQLAlchemy 2 (sync) + psycopg 3 + Postgres**.
+In production it is one Render free web service talking to Neon's free Postgres.
+On Day 2 the React app is built to static files and served by the same process, so
+there is one deploy and no CORS.
+
+```
+browser ──HTTPS──> FastAPI (Render, 1 worker) ──SQLAlchemy/psycopg──> Postgres (Neon)
+                   /api/...   JSON API
+                   /*         React app (Day 2)
+```
+
+## Files
+
+| File | Responsibility |
+|---|---|
+| `backend/app/main.py` | App object; every route under `/api`; `create_all` on startup |
+| `backend/app/config.py` | Settings from env / `<repo>/.env`; normalises DB URLs to psycopg 3 |
+| `backend/app/db.py` | Engine (pre-ping, small pool, no auto-prepare for PgBouncer), session per request |
+| `backend/app/models.py` | `boards`, `lists`, `cards` tables and their integrity constraints |
+| `backend/app/schemas.py` | Request/response bodies, validation limits |
+| `backend/app/ordering.py` | Dense positions, moves, gap closing, row locking (no HTTP code) |
+| `backend/app/routers/*.py` | HTTP endpoints: validate, lock, call `ordering`, commit, map errors |
+| `backend/tests/` | 99 tests against a real Postgres (see Testing) |
+
+## Data model
+
+```
+boards(id, name)
+lists (id, board_id → boards ON DELETE CASCADE, name, position)   UNIQUE(board_id, position) DEFERRABLE
+cards (id, list_id  → lists  ON DELETE CASCADE, title, position)  UNIQUE(list_id, position)  DEFERRABLE
+CHECK (position >= 0) on both
+```
+
+`position` is **dense**: the lists of a board are always `0..n-1`, and so are the
+cards of a list. A wrong position is impossible to store twice: the unique
+constraint is the safety net under the application logic.
+
+## API
+
+All bodies are JSON. Text is trimmed; blank text is a 422. Unknown fields are a 422,
+so a typo cannot be silently ignored.
+
+| Method & path | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/health` | | 200 `{"status":"ok"}` (no DB access) | |
+| `GET /api/boards` | | 200 `[{id, name}]` by id | |
+| `POST /api/boards` | `{name}` (1–200) | 201 `{id, name}` | 422 |
+| `GET /api/boards/{id}` | | 200 `{id, name, lists:[{id, board_id, name, position, cards:[{id, list_id, title, position}]}]}`, all ordered | 404, 422 |
+| `PATCH /api/boards/{id}` | `{name}` | 200 `{id, name}` | 404, 422 |
+| `DELETE /api/boards/{id}` | | 204 (cascades to lists and cards) | 404, 422 |
+| `POST /api/lists` | `{board_id, name}` | 201 list, appended last | 404 board, 422 |
+| `PATCH /api/lists/{id}` | `{name?, position?}` | 200 list | 404, 422 |
+| `DELETE /api/lists/{id}` | | 204 (cascades to cards, closes the gap) | 404, 422 |
+| `POST /api/cards` | `{list_id, title}` (1–500) | 201 card, appended last | 404 list, 422 |
+| `PATCH /api/cards/{id}` | `{title?, list_id?, position?}` | 200 card | 404 card/list, 409, 422 |
+| `DELETE /api/cards/{id}` | | 204 (closes the gap) | 404, 409, 422 |
+
+Interactive docs: `/api/docs`. Ids above 2³¹−1 or below 1 are a 422, because the
+columns are 32-bit and Postgres would otherwise fail the query (a 500).
+
+### The move contract (what drag-and-drop sends)
+
+`PATCH /api/cards/{id}` with `{"list_id": L, "position": i}` means: put the card
+in list `L` at **index `i`** of that list's final order. That is exactly what dnd-kit
+reports, so the client never invents position numbers.
+
+* `i` past the end means "last". `position` without `list_id` reorders within the
+  current list.
+* `list_id` without `position` appends to the end of *another* list. For the card's
+  own list it is a no-op, so PATCHing a whole card object never reorders it.
+* A PATCH may combine a move with a new `title`.
+* The response is only the moved card. Neighbours were shifted on the server. The
+  client either applies the same move locally (optimistic update) or refetches
+  `GET /api/boards/{id}`. **On any non-2xx response the client must refetch.**
+
+Worked example, list `[a, b, c, d]`:
+
+| Request on `a` | Server steps | Result |
+|---|---|---|
+| `{position: 2}` | close the gap after `a` → `b0 c1 d2`; open slot 2 → `d3`; `a = 2` | `[b, c, a, d]` |
+| `{list_id: Done, position: 0}`, Done = `[x]` | close the gap in Todo; shift `x` → 1; `a` → (Done, 0) | Todo `[b, c, d]`, Done `[a, x]` |
+
+### Error shapes (for the Day 2 fetch wrapper)
+
+* 404 and 409: `{"detail": "Card 7 not found"}`, where `detail` is a **string**.
+* 422 (FastAPI default): `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}`, where `detail` is a **list**.
+* An unexpected 500 is plain text, not JSON.
+
+Normalise this in one place: `typeof detail === "string" ? detail : detail.map(e => e.msg).join("; ")`,
+and fall back to the status text when the body is not JSON.
+
+## Concurrency
+
+Two requests that shift the same siblings at the same time would corrupt the
+order. Writes therefore take row locks (`SELECT ... FOR UPDATE`) before shifting:
+
+| Operation | Locks, in this order |
+|---|---|
+| Create/move/delete card | the list row(s) involved, ascending id |
+| Reorder/delete list | the board row, then **all** the board's list rows, ascending id |
+| Create list | the board row |
+| Delete board | the board row, then all its list rows, ascending id; then the cascade |
+
+**Why all list rows for list operations?** Shifting list positions UPDATEs, and so
+locks, the other list rows, in storage order. A card move holding those rows in id
+order could then deadlock with it. The mixed concurrency test found this
+(about 1 run in 5) before the rule existed. With the rule, list rows are only ever
+taken in ascending id, so there is no lock cycle.
+
+After getting its locks, a request **re-reads** the row it is changing, because
+another request may have changed it in the meantime:
+
+* The card was moved to a list we did not lock: **409** "moved by another request; reload and retry".
+* The card or list was deleted: **404**.
+
+`tests/test_invariants.py` reproduces each of these races deterministically. It
+holds a lock from a second connection, waits until the request blocks, changes
+the data, then releases. Mutation checks confirmed the tests fail if the locks,
+the re-read, the 409 check or a parent filter is removed.
+
+## Neon and Render specifics
+
+* `pool_pre_ping=True`, `pool_recycle=300`: Neon scales to zero after 5 idle minutes and drops connections.
+* `prepare_threshold=None`: Neon's pooled URL is PgBouncer in transaction mode, so there are no server-side prepared statements.
+* `connect_timeout=10`, pool of 5 + 5 overflow for a single worker.
+* `/api/health` does not touch the DB, so health checks never keep Neon awake.
+* Start command: `--workers 1` (Render sets `WEB_CONCURRENCY`) and `--forwarded-allow-ips='*'` (verified: redirects use `https://` behind the proxy).
+* Python is pinned by `.python-version` (3.12). Render's default became 3.14 on 2026-11-03.
+
+## Decisions and rejected alternatives
+
+| Decision | Why | Rejected |
+|---|---|---|
+| Dense integer positions + server-side index moves | The client sends what dnd-kit gives; no gaps or float precision to manage; the invariant is easy to test | Client-computed midpoints / gap 1000 (the client must know rank values; collisions; renumbering) · LexoRank (overkill at this size) |
+| O(n) neighbour shifts | n = cards in one list (tens); one UPDATE statement | n/a until lists hold thousands of cards |
+| Row locks + deferred unique constraint | Correct under concurrent drags; the DB is the final guard | No locking (the concurrency tests fail) · SERIALIZABLE isolation (retries everywhere) |
+| All routes under `/api` | The SPA owns every other path, there is one Vite proxy rule, and a typo returns a JSON 404, not `index.html` | API at the root (collides with client routes like `/boards/1`) |
+| Sync SQLAlchemy | Simpler to read and explain; FastAPI runs sync endpoints in a threadpool | Async engine |
+| `create_all` on startup | No migration tool on a 3-day clock | Alembic (listed as an improvement; schema frozen after Day 2) |
+| Cross-board card moves allowed | Trello allows it; there is no extra query | Forbidding it (the UI never does it anyway) |
+
+## Known limitations (deliberate for a demo)
+
+* No auth: anyone with the URL can edit or delete anything. The brief's bonus was the AI summary, not roles.
+* No request-size cap or general rate limit. Day 3 adds a rate limit on `/api/ai/*` only.
+* `GET /api/boards` and `GET /api/boards/{id}` are unpaginated.
+* `create_all` never alters existing tables. After a model change, recreate the Neon database (there is no real data yet).
+* Error bodies have two shapes (see above).

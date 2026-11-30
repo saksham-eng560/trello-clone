@@ -1,0 +1,24 @@
+# Secrets: real values live only in .env locally and in Render's env settings.
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Frontend (Day 2)
+node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local tooling output (graphify knowledge-graph cache)
+graphify-out/

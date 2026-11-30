@@ -1,0 +1,15 @@
+# Render Blueprint: one free web service. Nothing here runs until someone creates the
+# service in the Render dashboard (New -> Blueprint -> this repo) and enters the secrets.
+# Python comes from .python-version (3.12); Render's default is newer.
+services:
+  - type: web
+    name: trello-clone
+    runtime: python
+    plan: free # without this Render creates a PAID instance
+    region: virginia # keep the Neon project in AWS us-east-1 too; region cannot change later
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL # Neon pooled connection string; entered in the dashboard
+        sync: false

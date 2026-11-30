@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+# Starlette 1.10's TestClient deprecates httpx in favour of httpx2 (maintained by the pydantic team).
+httpx2==2.16.2
