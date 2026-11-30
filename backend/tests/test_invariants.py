@@ -84,7 +84,9 @@ def test_random_operations_match_a_simple_model(client, seed):
     assert actual_layout(client, bystander["id"]) == bystander_before
 
 
-def _wait_until_a_request_waits_for_a_lock(engine, timeout=5.0):
+def _wait_until_a_request_waits_for_a_lock(engine, timeout=30.0):
+    """Returns as soon as the request is blocked, so the long timeout only matters
+    on slow links (a request to a far-away database needs a few seconds to get there)."""
     deadline = time.monotonic() + timeout
     with engine.connect() as conn:
         while time.monotonic() < deadline:
@@ -94,6 +96,9 @@ def _wait_until_a_request_waits_for_a_lock(engine, timeout=5.0):
                     "WHERE datname = current_database() AND wait_event_type = 'Lock'"
                 )
             ).scalar()
+            # pg_stat_activity is a snapshot taken at its first read in a transaction.
+            # End the transaction, or every later poll sees that same stale picture.
+            conn.rollback()
             if waiting:
                 return
             time.sleep(0.01)
