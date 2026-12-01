@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -49,3 +50,19 @@ def health():
 
 
 app.include_router(api)
+
+
+FRONTEND_DIST = Path(__file__).resolve().parents[1] / "dist"  # built by frontend/
+
+
+def serve_frontend(app: FastAPI, directory: Path) -> None:
+    """Serve the React build (``npm run build`` in frontend/) as low-priority routes:
+    every API route matches first. A browser page load of an unknown path gets
+    index.html, so client routes like /boards/3 survive a reload; a fetch() to an
+    unknown /api path still gets a JSON 404. Skipped when there is no build (the
+    test suite and API-only development), so the API never depends on Node."""
+    if directory.is_dir():
+        app.frontend("/", directory=directory)
+
+
+serve_frontend(app, FRONTEND_DIST)

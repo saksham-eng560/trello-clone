@@ -13,7 +13,7 @@ __pycache__/
 
 # Frontend (Day 2)
 node_modules/
-frontend/dist/
+backend/dist/
 
 # OS / editor
 .DS_Store

@@ -1,14 +1,16 @@
-# Architecture (backend, Day 1)
+# Architecture
 
-A Trello-style board API: **FastAPI + SQLAlchemy 2 (sync) + psycopg 3 + Postgres**.
+**Lanes**, a Trello-style board: a **React** app (Vite, dnd-kit) on a **FastAPI + SQLAlchemy 2
+(sync) + psycopg 3 + Postgres** API.
 In production it runs on Vercel (Hobby) as a Python function in `iad1`
-(Washington, D.C.), next to Neon's free Postgres in AWS us-east-1. The React app
-(Day 2) will be served from the same domain, so there is no CORS.
+(Washington, D.C.), next to Neon's free Postgres in AWS us-east-1. Vite builds the React
+app into `backend/dist`, which FastAPI serves (`app.frontend`) and Vercel moves to its
+CDN. One domain, so the cookie is first-party and there is no CORS.
 
 ```
 browser ──HTTPS──> Vercel ──> FastAPI function(s), iad1 ──SQLAlchemy/psycopg──> Postgres (Neon, us-east-1)
                    /api/...   JSON API
-                   /*         React app (Day 2)
+                   /*         React app (CDN; index.html for client routes)
 ```
 
 Vercel may run **several instances at once** and creates and freezes them as traffic
@@ -29,7 +31,13 @@ sessions and rate-limit counters are rows in Postgres.
 | `backend/app/access.py` | Ownership lookups: `own_board`, `own_list`, `own_card` (other users' data → 404) |
 | `backend/app/ratelimit.py` | Per-client limits counted in Postgres, keyed on the client IP (login, signup; AI on Day 3) |
 | `backend/app/routers/*.py` | HTTP endpoints: validate, check ownership, lock, call `ordering`, commit |
-| `backend/tests/` | 156 tests against a real Postgres (see Testing) |
+| `backend/tests/` | 166 tests against a real Postgres (see Testing) |
+| `frontend/src/api.js` | The only place that talks to the API: relative `/api` URLs, both error shapes normalised, a 401 on a data call means "logged out" |
+| `frontend/src/auth.jsx` | Who is logged in (asks `/api/auth/me` on load); `RequireAuth` sends everyone else to `/login` and back |
+| `frontend/src/pages/` | Log in / sign up, the boards ledger, the board page |
+| `frontend/src/board/` | Lanes, cards, drag and drop: `moves.js` (pure board-state functions, unit-tested), `keyboard.js` (arrow keys between lists) |
+| `frontend/src/components/` | Inline edit, add forms, the list menu, icons |
+| `frontend/src/styles.css` | The whole look: tokens, layout, focus, small screens, reduced motion |
 
 ## Data model
 
@@ -100,7 +108,7 @@ Worked example, list `[a, b, c, d]`:
 | `{position: 2}` | close the gap after `a` → `b0 c1 d2`; open slot 2 → `d3`; `a = 2` | `[b, c, a, d]` |
 | `{list_id: Done, position: 0}`, Done = `[x]` | close the gap in Todo; shift `x` → 1; `a` → (Done, 0) | Todo `[b, c, d]`, Done `[a, x]` |
 
-### Error shapes (for the Day 2 fetch wrapper)
+### Error shapes (normalised in `frontend/src/api.js`)
 
 * 401, 404, 409, 429 and 503: `{"detail": "Card 7 not found"}`, where `detail` is a **string**.
 * 422 (FastAPI default): `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}`, where `detail` is a **list**.
@@ -146,7 +154,7 @@ and fall back to the status text when the body is not JSON.
 * **422 bodies** no longer echo the submitted input, so a rejected password is never
   sent back.
 
-**For the Day 2 SPA:**
+**How the React app uses this:**
 * The HTML is public. On load, call `GET /api/auth/me`: a 200 means show the app, a
   401 means show the login form.
 * Treat a 401 from any *data* call as "logged out". Do **not** apply that handling to
@@ -183,11 +191,59 @@ holds a lock from a second connection, waits until the request blocks, changes
 the data, then releases. Mutation checks confirmed the tests fail if the locks,
 the re-read, the 409 check or a parent filter is removed.
 
+## Frontend
+
+Routes (react-router 8): `/login`, `/signup`, `/` (your boards), `/boards/:boardId`. All but
+the first two need a session; a logged-out visitor is sent to `/login` and back afterwards.
+
+**Drag and drop** (dnd-kit 6, the "multiple containers" pattern):
+
+1. On pick-up, the page keeps a copy of all lists (`dragStart`).
+2. While the card is over another list, it is moved into that list in local state, so the
+   cards there make room (`handleDragOver`).
+3. On drop, a reorder inside one list is applied, then `moveRequest` compares the copy with
+   the new state and sends `PATCH /api/cards/{id}` with `{list_id, position}` (the final
+   index), or nothing if the card ended where it started.
+4. The screen updates at once (optimistic). The request joins a queue, so saves reach
+   the server one at a time, in the order the moves were made.
+5. If a save fails, a banner says so. The move is undone on screen at once only if
+   nothing else has changed since (restoring an older copy would also undo later moves);
+   either way the board is reloaded from the server, but only once the queue is empty,
+   so the reload cannot hide moves still waiting to be sent. Only the newest reload's
+   answer is used. If the reload fails too, the banner says the board may be out of
+   date, offers "Reload board", and dragging is paused until it succeeds.
+
+The same queue carries list moves and the card menu's moves.
+
+**Moving without dragging** (WCAG 2.5.7): every card has a menu with Move up, Move down
+and "Move to *list*" for each other list, and every list has Move left / Move right.
+Focus stays with the moved item, and each action is announced.
+
+Mouse: drag after moving 5 px (a click opens the title for editing). Touch: press for
+200 ms, so a swipe still scrolls the board. Keyboard: focus a card, Space to lift, ↑/↓
+within the list, ←/→ to the next list (including an empty one), Space to drop, Escape to
+cancel; each step is announced to screen readers. Each page sets its own title, and
+moving to another page puts focus on its heading.
+
+**Serving:** `serve_frontend` registers `backend/dist` with `app.frontend()` after every
+API route, so the API always wins. A browser page load of an unknown path gets
+`index.html` (client routes survive a reload); a `fetch()` to an unknown `/api` path still
+gets a JSON 404. Without a build (tests, API-only work) no frontend routes exist.
+
+**Look:** "Lanes" borrows the factory-floor kanban vernacular: ink and paper, IBM Plex Sans
+(Condensed for list and board titles), and signal yellow only for the primary action, the
+drop target and the lifted card. Focus rings are ink on light surfaces and yellow on dark
+ones, so they keep 3:1 contrast everywhere.
+
 ## Testing
 
 ```
-cd backend && .venv/bin/python -m pytest -q
+cd backend && .venv/bin/python -m pytest -q     # 166 API tests (needs TEST_DATABASE_URL)
+cd frontend && npm test                          # 14 unit tests: board-state logic, error messages
 ```
+
+For local work: `npm run dev` in `frontend/` (Vite proxies `/api` to uvicorn on :8000), or
+`npm run build` and open the app straight from uvicorn.
 
 The suite needs `TEST_DATABASE_URL` (see `.env.example`). It wipes that database,
 so it refuses to run unless the database name contains `test` and differs from
@@ -223,6 +279,10 @@ with `OperationalError` there failed on the network, not on the code: rerun it.
 * `/api/health` does not touch the DB, so health checks never keep Neon awake.
 * Vercel project: Root Directory `backend`, framework preset FastAPI (it finds `app` in
   `app/main.py`), `backend/vercel.json` pins the region to `iad1` and caps a request at 30 s.
+* `backend/vercel.json` `buildCommand` builds the React app (`cd ../frontend && npm ci &&
+  npm run build`). Vercel's Python builder runs it after installing the Python packages
+  and before its FastAPI step looks for `app.frontend()` and moves those files to the CDN
+  (checked in the builder's source, `@vercel/python` 35.0.0).
 * Dependencies come from `backend/requirements.txt`. There is deliberately **no**
   `pyproject.toml` in `backend/`: Vercel's build reads one before `requirements.txt`,
   and one without a dependency list makes it install nothing (the build still passes,

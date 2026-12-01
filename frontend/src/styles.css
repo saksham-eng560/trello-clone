@@ -1,0 +1,667 @@
+/* Lanes: a kanban board in the factory-floor vernacular the method came from.
+   Ink and paper everywhere; signal yellow only for the primary action, the drop
+   target and the card in your hand. */
+
+:root {
+  --ink: #1c2533;
+  --ink-soft: #3d4a5e;
+  --paper: #f3f5f8;
+  --lane: #e6eaf0;
+  --card: #ffffff;
+  --slate: #5b6b82;
+  --line: #c9d1dc;
+  --signal: #f4c430;
+  --danger: #b3261e;
+  --focus: var(--ink); /* ink on light surfaces; yellow on dark ones (see below) */
+
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --condensed: 'IBM Plex Sans Condensed', 'IBM Plex Sans', system-ui, sans-serif;
+
+  --lane-width: 17rem;
+  --topbar: 3.25rem;
+
+  color: var(--ink);
+  background: var(--paper);
+  font: 400 1rem/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ----- top bar ------------------------------------------------------------------ */
+
+.topbar {
+  --focus: var(--signal);
+  height: var(--topbar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 1.25rem;
+  color: #fff;
+  background: var(--ink);
+}
+
+.brand {
+  font: 600 1.375rem/1 var(--condensed);
+  letter-spacing: 0.01em;
+  text-decoration: none;
+}
+
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.topbar-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c9d1dc;
+  font-size: 0.875rem;
+}
+
+/* ----- buttons and fields ------------------------------------------------------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 6px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.button-primary {
+  background: var(--signal);
+  color: var(--ink);
+}
+
+.button-primary:not(:disabled):hover {
+  background: #e3b31f;
+}
+
+.button-quiet {
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.button-quiet:hover {
+  background: rgba(28, 37, 51, 0.08);
+  color: var(--ink);
+}
+
+.button-quiet-dark {
+  background: transparent;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.button-quiet-dark:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.button-danger {
+  color: var(--danger);
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: rgba(28, 37, 51, 0.1);
+  color: var(--ink);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+input:not([type]),
+input[type='email'],
+input[type='password'] {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+input:focus-visible {
+  outline-offset: 0;
+}
+
+/* Headings get focus only from a script, after moving to another page. */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+.field {
+  display: grid;
+  gap: 0.375rem;
+  font-weight: 500;
+}
+
+.field-hint {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.form-error,
+.banner {
+  padding: 0.625rem 0.875rem;
+  border-radius: 6px;
+  background: #fbe9e7;
+  color: var(--danger);
+}
+
+/* ----- page shells -------------------------------------------------------------- */
+
+.page {
+  padding: 3rem 1.25rem;
+}
+
+.narrow {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.page-title {
+  margin-bottom: 1.5rem;
+  font: 600 2.5rem/1.1 var(--condensed);
+  letter-spacing: -0.01em;
+}
+
+.page-status {
+  padding: 3rem 1.25rem;
+  color: var(--ink-soft);
+}
+
+.empty {
+  margin-top: 2rem;
+  color: var(--ink-soft);
+}
+
+/* ----- log in / sign up ---------------------------------------------------------- */
+
+.auth {
+  max-width: 26rem;
+  margin: 0 auto;
+  padding-top: 4.5rem;
+}
+
+.auth-title {
+  margin-bottom: 2rem;
+  font: 600 2.25rem/1.1 var(--condensed);
+}
+
+.auth-form {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.auth-form .button-primary {
+  justify-self: start;
+  min-width: 9rem;
+}
+
+.auth-switch {
+  margin-top: 2rem;
+  color: var(--ink-soft);
+}
+
+/* ----- boards ledger ------------------------------------------------------------ */
+
+.new-board {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.ledger {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 2px solid var(--ink);
+}
+
+.ledger-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 4rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ledger-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 500 1.5rem/1.2 var(--condensed);
+  text-decoration: none;
+}
+
+.ledger-name:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.ledger-edit {
+  flex: 1;
+  font: 500 1.5rem/1.2 var(--condensed);
+}
+
+.row-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+/* ----- board page --------------------------------------------------------------- */
+
+.board-page {
+  --focus: var(--signal);
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--topbar));
+  background: var(--slate);
+  color: #fff;
+}
+
+.board-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 1rem 1.25rem 0.5rem;
+}
+
+.board-back {
+  flex: none;
+  font-size: 0.875rem;
+  color: #fff; /* 5.4:1 on the slate board */
+}
+
+.board-name,
+.board-name-edit {
+  flex: 1;
+  min-width: 0;
+  font: 600 1.75rem/1.2 var(--condensed);
+}
+
+.board-name button,
+.lane-title button {
+  max-width: 100%;
+  padding: 0.125rem 0.25rem;
+  margin-left: -0.25rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.board-name button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.board-name-edit {
+  max-width: 32rem;
+  color: var(--ink);
+}
+
+.board-banner {
+  --focus: var(--ink); /* the banner is light, so its focus ring is ink */
+  margin: 0 1.25rem 0.5rem;
+}
+
+.lanes {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.5rem 1.25rem 1.5rem;
+  overflow-x: auto;
+}
+
+/* ----- lanes -------------------------------------------------------------------- */
+
+.lane {
+  --focus: var(--ink);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: var(--lane-width);
+  max-height: calc(100vh - var(--topbar) - 6.5rem);
+  padding: 0.5rem;
+  border-radius: 10px;
+  background: var(--lane);
+  color: var(--ink);
+}
+
+.lane-header {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.125rem 0.375rem 0.375rem;
+}
+
+.lane-title {
+  flex: 1;
+  min-width: 0;
+  font: 600 1.0625rem/1.25 var(--condensed);
+}
+
+.lane-title button:hover {
+  background: rgba(28, 37, 51, 0.08);
+}
+
+.lane-edit {
+  flex: 1;
+  font: 600 1.0625rem/1.25 var(--condensed);
+}
+
+.lane-count {
+  min-width: 1.5rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: rgba(28, 37, 51, 0.1);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.lane-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 2.5rem; /* an empty list still has a place to drop into */
+  margin: 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 8px;
+  transition: background-color 120ms;
+}
+
+.lane-cards.is-over {
+  background: rgba(244, 196, 48, 0.22);
+}
+
+.lane-new {
+  background: rgba(230, 234, 240, 0.85);
+}
+
+/* ----- cards -------------------------------------------------------------------- */
+
+.card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink); /* the drag overlay renders outside the lanes */
+  box-shadow: 0 1px 0 rgba(28, 37, 51, 0.22);
+}
+
+.card-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: grab;
+  touch-action: manipulation;
+}
+
+.card-title:focus-visible {
+  outline-offset: -1px;
+  border-radius: 6px;
+}
+
+/* Edit and delete sit over the card's top-right corner, so they take no width
+   from the title until they are needed. */
+.card-actions {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  display: flex;
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: -0.5rem 0 0.5rem var(--card);
+  opacity: 0;
+}
+
+.card:hover .card-actions,
+.card:focus-within .card-actions {
+  opacity: 1;
+}
+
+.card-edit {
+  margin: 0.25rem;
+}
+
+/* The slot a card will land in. */
+.card.is-placeholder {
+  background: transparent;
+  box-shadow: none;
+  outline: 2px dashed rgba(28, 37, 51, 0.4);
+  outline-offset: -2px;
+}
+
+.card.is-placeholder > * {
+  visibility: hidden;
+}
+
+/* The card in your hand. */
+.card.is-lifted {
+  box-shadow:
+    0 0 0 2px var(--signal),
+    0 14px 28px rgba(28, 37, 51, 0.35);
+  transform: rotate(2deg);
+  cursor: grabbing;
+}
+
+/* ----- add forms and menus ------------------------------------------------------ */
+
+.add-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  margin-top: 0.375rem;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-soft);
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-trigger:hover {
+  background: rgba(28, 37, 51, 0.08);
+  color: var(--ink);
+}
+
+.add-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.375rem;
+}
+
+.add-form-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.menu {
+  position: relative;
+}
+
+/* Fixed to the window (top and right are set when it opens), so a scrolling list
+   cannot clip it. */
+.menu-panel {
+  --focus: var(--ink);
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  min-width: 10rem;
+  padding: 0.25rem;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(28, 37, 51, 0.25);
+}
+
+.menu-item {
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:not(:disabled):hover {
+  background: var(--lane);
+}
+
+.menu-item:disabled {
+  color: #8a96a8;
+  cursor: not-allowed;
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+/* ----- small screens, touch, reduced motion ------------------------------------- */
+
+@media (max-width: 600px) {
+  .page {
+    padding-top: 2rem;
+  }
+
+  .page-title {
+    font-size: 2rem;
+  }
+
+  .topbar-email {
+    display: none;
+  }
+
+  .new-board {
+    flex-direction: column;
+  }
+
+  .ledger-row {
+    flex-wrap: wrap;
+  }
+
+  .board-name,
+  .board-name-edit {
+    font-size: 1.375rem;
+  }
+
+  .lanes {
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 1.25rem;
+  }
+
+  .lane {
+    --lane-width: min(85vw, 20rem);
+    scroll-snap-align: start;
+  }
+}
+
+@media (hover: none) {
+  /* No hover on touch screens: keep the actions visible, beside the title. */
+  .card-actions {
+    position: static;
+    box-shadow: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+
+  .card.is-lifted {
+    transform: none;
+  }
+}
