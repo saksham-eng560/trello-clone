@@ -140,3 +140,8 @@ def test_groq_down_becomes_502(client, monkeypatch):
     response = ask(client, board["id"])
     assert response.status_code == 502
     assert response.json() == {"detail": "The AI service didn't answer. Try again."}
+
+
+def test_markdown_from_the_model_is_removed():
+    reply = "## Summary\n- **Done:** 1 card\n- **Stuck:** none"
+    assert ai.plain_text(reply) == "Summary\n- Done: 1 card\n- Stuck: none"
