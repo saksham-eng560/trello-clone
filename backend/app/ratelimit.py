@@ -49,12 +49,13 @@ _TIDY = text(
 )
 
 
-def limit(name: str, attempts: int, window: int = 60):
-    """Route dependency: allow `attempts` requests per client per `window` seconds."""
+def limit(name: str, attempts: int, window: int = 60, per_client: bool = True):
+    """Route dependency: allow `attempts` requests per `window` seconds, per client
+    (or for everyone together when per_client is False)."""
 
     def check(request: Request) -> None:
         now = _now()
-        bucket = f"{name}:{client_ip(request)}"[:100]
+        bucket = f"{name}:{client_ip(request)}"[:100] if per_client else name
         # Own transaction, so a failed login still counts.
         with engine.begin() as conn:
             started, hits = conn.execute(

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { api } from '../api.js'
+import AiPanel from '../board/AiPanel.jsx'
 import { CardPreview } from '../board/CardItem.jsx'
 import Lane from '../board/Lane.jsx'
 import {
@@ -407,6 +408,8 @@ export default function BoardPage() {
           </h1>
         )}
       </div>
+
+      <AiPanel boardId={board.id} />
 
       <p className="visually-hidden" role="status">
         {said}

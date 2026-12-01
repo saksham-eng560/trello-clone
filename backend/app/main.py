@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.db import Base, engine
-from app.routers import auth, boards, cards, lists
+from app.routers import ai, auth, boards, cards, lists
 
 
 @asynccontextmanager
@@ -39,6 +39,7 @@ api.include_router(auth.router)
 api.include_router(boards.router)
 api.include_router(lists.router)
 api.include_router(cards.router)
+api.include_router(ai.router)
 
 
 @api.get("/health", tags=["meta"])

@@ -29,7 +29,8 @@ sessions and rate-limit counters are rows in Postgres.
 | `backend/app/ordering.py` | Dense positions, moves, gap closing, row locking (no HTTP code) |
 | `backend/app/auth.py` | Password hashing (Argon2id), sessions, the session cookie, `CurrentUser` dependency |
 | `backend/app/access.py` | Ownership lookups `own_board`, `own_list`, `own_card` (other users' data → 404), plus the 404/409 helpers |
-| `backend/app/ratelimit.py` | Per-client limits counted in Postgres, keyed on the client IP (login, signup; AI on Day 3) |
+| `backend/app/ratelimit.py` | Per-client limits counted in Postgres, keyed on the client IP (login, signup, AI) |
+| `backend/app/ai.py` | The AI assistant: a 4-step LangGraph (load board, route, summarize/answer, reject) calling Groq |
 | `backend/app/routers/*.py` | HTTP endpoints: validate, check ownership, lock, call `ordering`, commit |
 | `backend/tests/` | 166 tests against a real Postgres (see Testing) |
 | `frontend/src/api.js` | The only place that talks to the API: relative `/api` URLs, both error shapes normalised, a 401 on a data call means "logged out" |
@@ -294,6 +295,25 @@ with `OperationalError` there failed on the network, not on the code: rerun it.
 * `DATABASE_URL` (Neon's pooled string) is set in the Vercel project's environment
   variables, never in the repo.
 
+## AI assistant
+
+`POST /api/boards/{id}/ai` with `{}` (summary) or `{"question": "..."}` (max 500
+characters) returns `{reply, kind}`, where `kind` is `summary`, `answer` or `off_topic`.
+
+* `load_board` reads the board with plain code (only the user's own) and writes it as
+  short text, capped at 6,000 characters.
+* `route` uses rules, no AI: no question means summarize; a question with a board word
+  ("done", "left", "progress", …) or a whole list name or card title means answer;
+  anything else gets a fixed reply, with no AI call.
+* `summarize` / `answer` make the only AI call: Groq `openai/gpt-oss-20b` with low
+  reasoning effort and a 20 s timeout. Card text is sent inside `<board>` tags, and the
+  system prompt says never to follow instructions found there.
+* Errors: no key gives 503 "isn't set up yet"; Groq rate limit gives 503 with
+  `Retry-After: 60`; a timeout or other Groq error gives 502. The key is never echoed.
+* Limits: 10 a minute per client, 300 a day for the whole app (Groq's free tier allows
+  1,000 a day).
+* Tests replace `call_llm` with a fake, so they never use the network.
+
 ## Decisions and rejected alternatives
 
 | Decision | Why | Rejected |
@@ -315,7 +335,7 @@ with `OperationalError` there failed on the network, not on the code: rerun it.
   other bonus option).
 * Rate limits are per IP: many users behind one NAT share a bucket. There is no
   per-email lockout.
-* No request-size cap or general rate limit on the board routes. Day 3 adds one for `/api/ai/*`.
+* No request-size cap or general rate limit on the board routes (the AI route has one).
 * `GET /api/boards` and `GET /api/boards/{id}` are unpaginated.
 * `create_all` never alters existing tables. After a model change, recreate the Neon database (there is no real data yet).
 * Error bodies have two shapes (see above).

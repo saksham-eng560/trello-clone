@@ -392,6 +392,55 @@ input:focus-visible {
   overflow-x: auto;
 }
 
+/* ----- AI panel ---------------------------------------------------------------- */
+
+.ai-panel {
+  padding: 0 1.25rem 0.5rem;
+}
+
+.ai-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ai-ask {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  min-width: min(100%, 18rem);
+  max-width: 36rem;
+}
+
+.ai-ask input {
+  color: var(--ink);
+}
+
+.ai-result p {
+  margin-top: 0.5rem;
+}
+
+.ai-reply {
+  --focus: var(--ink);
+  max-width: 44rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.ai-reply p {
+  margin: 0 0 0.5rem;
+}
+
+.ai-panel .banner {
+  --focus: var(--ink);
+  max-width: 44rem;
+  margin-top: 0.5rem;
+}
+
 /* ----- lanes -------------------------------------------------------------------- */
 
 .lane {

@@ -65,4 +65,8 @@ export const api = {
   createCard: (listId, title) => request('POST', '/cards', { list_id: listId, title }),
   updateCard: (id, changes) => request('PATCH', `/cards/${id}`, changes),
   deleteCard: (id) => request('DELETE', `/cards/${id}`),
+
+  /** No question: a summary of the board. With a question: an answer about it. */
+  askAi: (boardId, question) =>
+    request('POST', `/boards/${boardId}/ai`, question ? { question } : {}),
 }

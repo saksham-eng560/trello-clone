@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_ROOT / ".env", extra="ignore")
 
     database_url: str  # required
+    llm_api_key: str | None = None  # Groq key; without it the AI summary is off
+    llm_model: str = "openai/gpt-oss-20b"
 
     @field_validator("database_url")
     @classmethod

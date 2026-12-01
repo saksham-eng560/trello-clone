@@ -83,6 +83,10 @@ class CardUpdate(_Patch):
     position: Index | None = None
 
 
+class AskBody(_Input):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
 class _Output(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -117,3 +121,8 @@ class BoardOut(_Output):
 
 class BoardDetail(BoardOut):
     lists: list[ListWithCards]
+
+
+class AskOut(BaseModel):
+    reply: str
+    kind: str  # summary, answer or off_topic
