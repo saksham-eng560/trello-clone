@@ -29,7 +29,7 @@ import {
 } from '../board/moves.js'
 import AddForm from '../components/AddForm.jsx'
 import InlineEdit from '../components/InlineEdit.jsx'
-import { focusSoon, usePageTitle } from '../components/page.js'
+import { focusSoon, usePageTitle } from '../components/utils.js'
 
 const SCREEN_READER_INSTRUCTIONS = {
   draggable:

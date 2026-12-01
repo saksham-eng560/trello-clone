@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 
 import { api } from '../api.js'
 import InlineEdit from '../components/InlineEdit.jsx'
-import { focusSoon, usePageTitle } from '../components/page.js'
+import { focusSoon, usePageTitle } from '../components/utils.js'
 
 export default function BoardsPage() {
   const [boards, setBoards] = useState(null)

@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import AddForm from '../components/AddForm.jsx'
 import InlineEdit from '../components/InlineEdit.jsx'
 import Menu from '../components/Menu.jsx'
-import { focusSoon } from '../components/page.js'
+import { focusSoon } from '../components/utils.js'
 import CardItem from './CardItem.jsx'
 import { cardKey, listKey } from './moves.js'
 

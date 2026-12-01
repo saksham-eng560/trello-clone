@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import InlineEdit from '../components/InlineEdit.jsx'
 import Menu from '../components/Menu.jsx'
-import { focusSoon } from '../components/page.js'
+import { focusSoon } from '../components/utils.js'
 import { cardKey } from './moves.js'
 
 /** The card as it looks while being dragged. */

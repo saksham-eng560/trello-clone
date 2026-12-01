@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router'
 
 import { useAuth } from '../auth.jsx'
-import { usePageTitle } from '../components/page.js'
+import { usePageTitle } from '../components/utils.js'
 
 const COPY = {
   login: {

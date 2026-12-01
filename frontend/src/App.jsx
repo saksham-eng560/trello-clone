@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router'
 
 import { RequireAuth, useAuth } from './auth.jsx'
-import { usePageTitle } from './components/page.js'
+import { usePageTitle } from './components/utils.js'
 import AuthPage from './pages/AuthPage.jsx'
 import BoardPage from './pages/BoardPage.jsx'
 import BoardsPage from './pages/BoardsPage.jsx'
