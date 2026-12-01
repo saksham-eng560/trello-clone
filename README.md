@@ -62,8 +62,10 @@ a day overall.
 JavaScript can't read. You can't see or change anyone else's boards (that gives a 404).
 Login and signup are rate-limited.
 
-More detail: [docs/architecture.md](docs/architecture.md). The original design sketch
-is `docs/system-design.excalidraw` (open it at excalidraw.com).
+More detail: [docs/architecture.md](docs/architecture.md). Diagrams (open them at
+excalidraw.com): `docs/explainer.excalidraw` shows how the site works, the AI graph,
+and what happens when you drag a card; `docs/system-design.excalidraw` is the original
+sketch.
 
 ## Read the code in this order
 
