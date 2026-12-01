@@ -1,11 +1,6 @@
-"""Point the app at TEST_DATABASE_URL *before* it is imported.
-
-The suite drops and recreates every table, so it only runs against a database
-whose name contains "test", and never against the database DATABASE_URL names
-(comparing hosts loosely: Neon's -pooler host and the direct host are one database).
-
-Every test starts with empty tables and ``client`` logged in as a fresh user.
-"""
+"""Test setup. The tests wipe their database, so they only run against one whose
+name contains "test" and that isn't the real DATABASE_URL. Every test starts with
+empty tables and `client` logged in."""
 
 import os
 from pathlib import Path
@@ -59,8 +54,7 @@ _use_test_database()
 
 
 def log_in(client, email):
-    """Create a user and a session directly (skipping password hashing, which is slow
-    on purpose) and give ``client`` the session cookie. Returns the user's id."""
+    """Log `client` in as a new user, skipping the slow password hashing."""
     from app import auth
     from app.db import SessionLocal
     from app.models import User
@@ -109,10 +103,8 @@ def _fresh_state(engine, client):
 
 @pytest.fixture(autouse=True)
 def limiter_clock(monkeypatch):
-    """Rate-limit windows are 60 s of wall-clock time. Against a remote database
-    (Neon from far away) eleven logins can take longer than that, so the window
-    reset mid-test and the 11th login was not limited. Freeze the limiter's clock:
-    the tests count requests, not seconds. Returns a function that moves it on."""
+    """Freeze the rate limiter's clock, so slow test runs don't reset the window.
+    Returns a function that moves the clock forward."""
     from app import ratelimit
 
     now = [ratelimit._now()]
@@ -126,8 +118,7 @@ def limiter_clock(monkeypatch):
 
 @pytest.fixture
 def new_client(client):
-    """Factory for extra clients (closed after the test). They skip the lifespan:
-    the session-scoped ``client`` already created the tables."""
+    """Make extra test clients (closed after the test)."""
     from app.main import app
 
     made = []

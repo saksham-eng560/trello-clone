@@ -1,6 +1,5 @@
-/* Lanes: a kanban board in the factory-floor vernacular the method came from.
-   Ink and paper everywhere; signal yellow only for the primary action, the drop
-   target and the card in your hand. */
+/* Lanes. Dark ink and light grey everywhere; yellow only for the main button,
+   the drop target and the card being dragged. */
 
 :root {
   --ink: #1c2533;
@@ -198,7 +197,7 @@ input:focus-visible {
   outline-offset: 0;
 }
 
-/* Headings get focus only from a script, after moving to another page. */
+/* Headings are focused by script after a page change; no ring needed. */
 [tabindex='-1']:focus {
   outline: none;
 }
@@ -489,8 +488,7 @@ input:focus-visible {
   border-radius: 6px;
 }
 
-/* Edit and delete sit over the card's top-right corner, so they take no width
-   from the title until they are needed. */
+/* Card buttons float over the top-right corner, so the title keeps its width. */
 .card-actions {
   position: absolute;
   top: 0.125rem;
@@ -569,8 +567,7 @@ input:focus-visible {
   position: relative;
 }
 
-/* Fixed to the window (top and right are set when it opens), so a scrolling list
-   cannot clip it. */
+/* Fixed position, so a scrolling list can't cut the menu off. */
 .menu-panel {
   --focus: var(--ink);
   position: fixed;

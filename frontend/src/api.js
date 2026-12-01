@@ -1,5 +1,4 @@
-// Every request goes to the same origin under /api (Vite proxies it in development),
-// so the session cookie travels with it and there is no CORS.
+// All requests go to /api on the same site, so the session cookie is sent with them.
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -8,8 +7,7 @@ export class ApiError extends Error {
   }
 }
 
-/** The server sends two error shapes: {detail: "text"} and, for 422,
- * {detail: [{msg, ...}]}. An unexpected 500 may not be JSON at all. */
+/** Turn the server's error body into one readable message. */
 export function errorMessage(status, body, statusText) {
   const detail = body?.detail
   if (typeof detail === 'string') return detail
@@ -20,7 +18,7 @@ export function errorMessage(status, body, statusText) {
 
 let onSessionExpired = () => {}
 
-/** Called when a data request gets 401: the session ended, show the login page. */
+/** Called when a request gets 401 (session ended), to show the login page. */
 export function setSessionExpiredHandler(handler) {
   onSessionExpired = handler
 }
@@ -39,7 +37,7 @@ async function request(method, path, body, { authRoute = false } = {}) {
   if (response.status === 204) return null
   const data = await response.json().catch(() => null)
   if (!response.ok) {
-    // A 401 from login itself means a wrong password, not an expired session.
+    // A 401 from login means a wrong password, not an expired session.
     if (response.status === 401 && !authRoute) onSessionExpired()
     throw new ApiError(response.status, errorMessage(response.status, data, response.statusText))
   }
@@ -65,7 +63,6 @@ export const api = {
   deleteList: (id) => request('DELETE', `/lists/${id}`),
 
   createCard: (listId, title) => request('POST', '/cards', { list_id: listId, title }),
-  /** {title?, list_id?, position?}: position is the card's index in the target list. */
   updateCard: (id, changes) => request('PATCH', `/cards/${id}`, changes),
   deleteCard: (id) => request('DELETE', `/cards/${id}`),
 }

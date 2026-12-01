@@ -8,7 +8,7 @@ import Menu from '../components/Menu.jsx'
 import { focusSoon } from '../components/page.js'
 import { cardKey } from './moves.js'
 
-/** The card as it looks while lifted (rendered in the drag overlay). */
+/** The card as it looks while being dragged. */
 export function CardPreview({ card }) {
   return (
     <div className="card is-lifted">
@@ -17,7 +17,7 @@ export function CardPreview({ card }) {
   )
 }
 
-/** `place` says where the card is: {index, count, listIndex, otherLists: [{index, name}]}. */
+/** `place` = where the card is: {index, count, listIndex, otherLists}. */
 export default function CardItem({ card, place, actions, dragDisabled }) {
   const [editing, setEditing] = useState(false)
   const handle = useRef(null)
@@ -34,7 +34,7 @@ export default function CardItem({ card, place, actions, dragDisabled }) {
   const style = { transform: CSS.Translate.toString(transform), transition }
   const { index, count, listIndex, otherLists } = place
 
-  // Every move is also in this menu, so no move needs a drag (WCAG 2.5.7).
+  // Every move is also in this menu, so you never have to drag.
   const menuItems = [
     {
       label: 'Move up',
@@ -74,9 +74,7 @@ export default function CardItem({ card, place, actions, dragDisabled }) {
         />
       ) : (
         <>
-          {/* The whole card body is the drag handle: drag with a mouse or finger, or
-              focus it and press Space to move it with the arrow keys. A click
-              without dragging opens the title for editing. */}
+          {/* Drag the card, or focus it and press Space. A click edits the title. */}
           <div
             ref={(node) => {
               setActivatorNodeRef(node)

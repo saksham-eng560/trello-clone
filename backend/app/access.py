@@ -1,18 +1,20 @@
-"""Who may touch what: every board belongs to one user, and its lists and cards
-belong to the board's owner.
+"""Ownership checks. A board belongs to one user; its lists and cards belong to the
+board's owner. Another user's data gets the same 404 as data that doesn't exist,
+so nobody can guess which ids are in use."""
 
-Something owned by another user is answered exactly like something that does not
-exist (404), so nobody can probe which ids are in use. Ownership never changes
-after creation (boards keep their owner, lists keep their board, and cards only
-move between lists of the same owner), so checking it on the first read is enough;
-the routers' re-read under a lock only has to confirm the row still exists.
-"""
-
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.errors import not_found
 from app.models import Board, BoardList, Card, User
+
+
+def not_found(kind: str, obj_id: int) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, f"{kind} {obj_id} not found")
+
+
+def conflict(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, message)
 
 
 def own_board(session: Session, user: User, board_id: int) -> Board:

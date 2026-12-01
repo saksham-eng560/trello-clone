@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from app import auth
+from app.access import conflict
 from app.auth import CurrentUser
 from app.db import SessionDep
-from app.errors import conflict
 from app.models import User
 from app.ratelimit import limit
 from app.schemas import LoginBody, SignupBody, UserOut

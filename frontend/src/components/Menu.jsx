@@ -2,10 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import Icon from './Icon.jsx'
 
-/** A button that opens a short list of actions. It closes on Escape, on a click or
- * Tab outside it, and after an action runs; focus goes back to the button first, so
- * it is never dropped. The panel is fixed to the window, so a list that scrolls
- * cannot clip it, and it closes if anything scrolls. */
+/** A "⋯" button with a small list of actions. Closes on Escape, an outside click,
+ * or scrolling, and returns focus to the button. */
 export default function Menu({ label, items }) {
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState(null)

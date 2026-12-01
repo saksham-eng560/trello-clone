@@ -1,15 +1,8 @@
 """Passwords and login sessions.
 
-Passwords: Argon2id with OWASP's minimum profile (19 MiB, 2 passes, 1 lane). At
-most two hashes run at once, so a burst of logins cannot exhaust the free
-instance's 512 MB of memory; a request that cannot get a slot within a few
-seconds gets a 503 instead of tying up a worker thread that board requests need.
-
-Sessions: a random token travels in an HttpOnly, SameSite=Strict cookie (Secure
-over HTTPS). JavaScript cannot read it, and other sites cannot make the browser
-send it. The database keeps only the token's SHA-256, and logout deletes the
-row, so a token stops working the moment the user logs out.
-"""
+Passwords are hashed with Argon2id; at most two hashes run at once to save memory.
+The session token lives in an HttpOnly cookie; the database stores only its SHA-256,
+and logout deletes it."""
 
 import hashlib
 import secrets
@@ -60,8 +53,7 @@ def _password_matches(password_hash: str, password: str) -> bool:
             return False
 
 
-# Verified against when the email is unknown, so "no such user" takes as long as
-# "wrong password" and response times do not reveal which emails have accounts.
+# Checked when the email is unknown, so that takes as long as a wrong password.
 _DUMMY_HASH = _hasher.hash("timing-equaliser")
 
 
@@ -78,7 +70,7 @@ def _digest(token: str) -> str:
 
 
 def start_session(session: Session, user: User) -> str:
-    """Store a new session for ``user`` and return its token, which only the cookie keeps."""
+    """Create a session and return its token (only the cookie keeps the token)."""
     session.execute(delete(UserSession).where(UserSession.expires_at <= func.now()))  # tidy up
     token = secrets.token_urlsafe(32)
     session.add(
@@ -96,8 +88,7 @@ def end_session(session: Session, token: str) -> None:
 
 
 def _cookie_options(request: Request) -> dict:
-    # On Vercel the scheme is https (its uvicorn applies X-Forwarded-Proto);
-    # plain-http local development must not set Secure or browsers drop the cookie.
+    # Secure only over https, so the cookie still works on http://localhost.
     return {"httponly": True, "samesite": "strict", "secure": request.url.scheme == "https"}
 
 
@@ -111,7 +102,7 @@ def clear_session_cookie(response: Response, request: Request) -> None:
 
 
 def current_user(request: Request, session: SessionDep) -> User:
-    """Dependency for every protected route: the user behind the session cookie, or 401."""
+    """The logged-in user, or 401. Used by every protected route."""
     token = request.cookies.get(COOKIE_NAME)
     user = None
     if token:

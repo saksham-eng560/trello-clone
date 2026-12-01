@@ -14,12 +14,12 @@ import { Link, useParams } from 'react-router'
 
 import { api } from '../api.js'
 import { CardPreview } from '../board/CardItem.jsx'
-import { laneKeyboardCoordinates } from '../board/keyboard.js'
 import Lane from '../board/Lane.jsx'
 import {
   cardKey,
   idFromKey,
   isListKey,
+  laneKeyboardCoordinates,
   listIndexOf,
   locate,
   moveCard,
@@ -32,9 +32,8 @@ import { focusSoon, usePageTitle } from '../components/page.js'
 
 const SCREEN_READER_INSTRUCTIONS = {
   draggable:
-    'To move a card, press Space or Enter. Use the arrow keys to move it within its ' +
-    'list or to another list, then press Space or Enter to drop it, or Escape to cancel. ' +
-    "The card's actions menu can also move it.",
+    'To move a card, press Space, use the arrow keys, then press Space again to drop it ' +
+    "or Escape to cancel. The card's menu can also move it.",
 }
 
 export default function BoardPage() {
@@ -42,8 +41,8 @@ export default function BoardPage() {
   const [board, setBoard] = useState(null) // {id, name}
   const [lists, setLists] = useState([])
   const [status, setStatus] = useState('loading') // loading | ready | missing | failed
-  const [notice, setNotice] = useState(null) // {text, n}: n changes so a repeat is re-read
-  const [said, setSaid] = useState('') // polite announcement after an action
+  const [notice, setNotice] = useState(null) // error banner: {text, n}
+  const [said, setSaid] = useState('') // message for screen readers
   const [outOfSync, setOutOfSync] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [activeCard, setActiveCard] = useState(null)
@@ -51,24 +50,20 @@ export default function BoardPage() {
 
   usePageTitle(board?.name ?? 'Board')
 
-  // ----- keeping the screen in step with the server --------------------------------
-  //
-  // Moves are shown at once and saved in the background, one request at a time
-  // (`pending`), so they reach the server in the order they were made. If one fails,
-  // the board is reloaded once nothing is left in the queue; reloading earlier would
-  // show the server's state without the moves still waiting to be sent.
-  //
-  // `version` goes up on every change to the lists. A failed move is put back on the
-  // screen at once only if nothing has changed since it was made; otherwise the
-  // reload sorts it out, because restoring an old copy would undo later changes.
+  // ----- keeping the screen and the server in step -----------------------------------
+  // Moves show on screen at once and are saved in the background, one at a time and in
+  // order (the `pending` queue). If a save fails, the board is reloaded from the server
+  // once the queue is empty. `version` counts changes, so we only undo a failed move
+  // directly when nothing else has changed since.
 
   const version = useRef(0)
   const pending = useRef(Promise.resolve())
   const inFlight = useRef(0)
   const needsReload = useRef(false)
-  const loadSeq = useRef(0)
-  const dragStart = useRef(null) // {lists, version} when the current drag began
+  const loadCount = useRef(0)
+  const dragStart = useRef(null) // {lists, version} while a drag is in progress
 
+  // n changes every time, so the same error twice is still read out.
   const showError = useCallback((text) => setNotice((n) => ({ text, n: (n?.n ?? 0) + 1 })), [])
 
   const change = useCallback((update) => {
@@ -77,16 +72,16 @@ export default function BoardPage() {
   }, [])
 
   const load = useCallback(async () => {
-    const seq = ++loadSeq.current
+    const thisLoad = ++loadCount.current
     try {
       const data = await api.board(boardId)
-      if (seq !== loadSeq.current) return // a newer reload has started; its answer wins
+      if (thisLoad !== loadCount.current) return // a newer load started; use that one
       setBoard({ id: data.id, name: data.name })
       change(data.lists)
       setStatus('ready')
       setOutOfSync(false)
     } catch (err) {
-      if (seq !== loadSeq.current) return
+      if (thisLoad !== loadCount.current) return
       if (err.status === 404 || err.status === 422) {
         setStatus('missing')
       } else {
@@ -108,10 +103,9 @@ export default function BoardPage() {
     }
   }, [load])
 
-  /** Save a change that is already on the screen. `before` is the lists as they were
-   * just before it, put back if the save fails and nothing else changed meanwhile. */
+  /** Save a change that's already on screen. If it fails, put `before` back. */
   const save = useCallback(
-    (request, before, failure) => {
+    (request, before, failMessage) => {
       const madeAt = version.current
       inFlight.current += 1
       pending.current = pending.current
@@ -120,7 +114,7 @@ export default function BoardPage() {
           () => null,
           (err) => {
             if (version.current === madeAt && !dragStart.current) change(before)
-            showError(`${failure} ${err.message}`)
+            showError(`${failMessage} ${err.message}`)
             needsReload.current = true
           },
         )
@@ -132,7 +126,7 @@ export default function BoardPage() {
     [change, reloadIfSettled, showError],
   )
 
-  /** A request that is not shown in advance failed: say why and resync. */
+  /** Any other request failed: show why and reload the board. */
   const fail = useCallback(
     (err) => {
       showError(err.message)
@@ -142,18 +136,15 @@ export default function BoardPage() {
     [reloadIfSettled, showError],
   )
 
-  // ----- drag and drop -------------------------------------------------------------
+  // ----- drag and drop -----------------------------------------------------------------
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    // On touch screens a short press starts a drag, so a swipe still scrolls the board.
+    // Touch: press and hold, so a normal swipe still scrolls the board.
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-    // When the target list is off to the side, the sensor scrolls the board under the
-    // card rather than moving the card. A smooth scroll is still running when it
-    // checks what the card is over, so the card landed short; scroll at once instead.
     useSensor(KeyboardSensor, {
       coordinateGetter: laneKeyboardCoordinates,
-      scrollBehavior: 'instant',
+      scrollBehavior: 'instant', // a smooth scroll made keyboard moves land short
     }),
   )
   const noSensors = useSensors()
@@ -164,7 +155,7 @@ export default function BoardPage() {
     setActiveCard(at && lists.find((l) => l.id === at.listId).cards[at.index])
   }
 
-  /** While dragging over another list, move the card into it so the lists make room. */
+  /** Dragging over another list: move the card into it so its cards make room. */
   function handleDragOver({ active, over }) {
     if (!over) return
     setLists((current) => {
@@ -172,19 +163,18 @@ export default function BoardPage() {
       const to = listIndexOf(current, over.id)
       if (from === -1 || to === -1 || from === to) return current
       const target = current[to].cards
-      let index = target.length // over the list itself: append
+      let index = target.length // over the empty part of the list: add at the end
       if (!isListKey(over.id)) {
         const overIndex = target.findIndex((c) => cardKey(c.id) === over.id)
-        const translated = active.rect.current.translated
-        const below = translated && translated.top > over.rect.top + over.rect.height
+        const dragged = active.rect.current.translated
+        const below = dragged && dragged.top > over.rect.top + over.rect.height
         index = overIndex + (below ? 1 : 0)
       }
       return moveCard(current, idFromKey(active.id), to, index)
     })
   }
 
-  /** Undo the live preview of a drag that did not complete, unless the board was
-   * reloaded during the drag (then the reloaded state stands). */
+  /** Undo the drag preview, unless the board was reloaded during the drag. */
   function abandonDrag(start) {
     if (start && version.current === start.version) setLists(start.lists)
   }
@@ -201,8 +191,7 @@ export default function BoardPage() {
     }
     const cardId = idFromKey(active.id)
     let after = lists
-    // Reordering inside one list happens here; moves between lists already happened
-    // in handleDragOver.
+    // A reorder inside one list happens here (moves between lists already happened).
     const listIndex = listIndexOf(lists, active.id)
     if (listIndex !== -1 && listIndex === listIndexOf(lists, over.id) && !isListKey(over.id)) {
       const to = lists[listIndex].cards.findIndex((c) => cardKey(c.id) === over.id)
@@ -231,38 +220,24 @@ export default function BoardPage() {
     reloadIfSettled()
   }
 
-  // Screen-reader announcements. dnd-kit calls these before this render's state
-  // updates land, so the landing place is worked out from `over` (where a card over
-  // another card ends up: at that card's index), not from the card's current place.
+  // What screen readers hear during a drag.
   const titleOf = (key) => {
     const at = locate(lists, idFromKey(key))
-    return at ? lists.find((l) => l.id === at.listId).cards[at.index].title : 'card'
+    return at ? lists.find((l) => l.id === at.listId).cards[at.index].title : 'the card'
   }
-  const landing = (active, over) => {
-    const list = lists[listIndexOf(lists, over.id)]
-    if (!list) return 'nowhere'
-    const sameList = listIndexOf(lists, active.id) === listIndexOf(lists, over.id)
-    const size = list.cards.length + (sameList ? 0 : 1)
-    const index = isListKey(over.id)
-      ? sameList
-        ? locate(lists, idFromKey(active.id)).index
-        : list.cards.length
-      : list.cards.findIndex((c) => cardKey(c.id) === over.id)
-    return `${list.name}, position ${index + 1} of ${size}`
-  }
+  const listName = (key) => lists[listIndexOf(lists, key)]?.name ?? 'no list'
   const announcements = {
-    onDragStart: ({ active }) =>
-      `Picked up ${titleOf(active.id)}. ${landing(active, { id: active.id })}.`,
+    onDragStart: ({ active }) => `Picked up ${titleOf(active.id)}.`,
     onDragOver: ({ active, over }) =>
-      over ? `${titleOf(active.id)} is over ${landing(active, over)}.` : undefined,
+      over ? `${titleOf(active.id)} is over ${listName(over.id)}.` : undefined,
     onDragEnd: ({ active, over }) =>
       over
-        ? `Dropped ${titleOf(active.id)} in ${landing(active, over)}.`
+        ? `Dropped ${titleOf(active.id)} in ${listName(over.id)}.`
         : `${titleOf(active.id)} was put back.`,
     onDragCancel: ({ active }) => `Move cancelled. ${titleOf(active.id)} was put back.`,
   }
 
-  // ----- list and card actions -----------------------------------------------------
+  // ----- card and list actions -------------------------------------------------------
 
   const actions = {
     async addCard(list, title) {
@@ -290,7 +265,7 @@ export default function BoardPage() {
         fail(err)
       }
     },
-    /** The non-drag way to move a card: the card's menu (Move up/down, Move to …). */
+    /** Moving from the card's menu (the way to move a card without dragging). */
     moveCardTo(card, toListIndex, toIndex) {
       const before = lists
       const after = moveCard(before, card.id, toListIndex, toIndex)
@@ -302,8 +277,7 @@ export default function BoardPage() {
         before,
         `Couldn't move "${card.title}", so it was put back.`,
       )
-      const list = after[toListIndex]
-      setSaid(`Moved "${card.title}" to ${list.name}, position ${body.position + 1} of ${list.cards.length}.`)
+      setSaid(`Moved "${card.title}" to ${after[toListIndex].name}.`)
       focusSoon(() => document.querySelector(`[data-card-id="${card.id}"] .card-title`))
     },
     async deleteCard(card) {
@@ -312,7 +286,7 @@ export default function BoardPage() {
         await api.deleteCard(card.id)
         change((ls) => ls.map((l) => ({ ...l, cards: l.cards.filter((c) => c.id !== card.id) })))
         setSaid(`Deleted "${card.title}".`)
-        // Focus the card that took its place, or the one above, or "Add a card".
+        // Focus the next card in the list, or "Add a card" if it was the last one.
         focusSoon(() => {
           const lane = document.getElementById(`lane-${at?.listId}`)
           const titles = lane?.querySelectorAll('.card-title') ?? []
@@ -339,7 +313,7 @@ export default function BoardPage() {
         before,
         `Couldn't move the list "${list.name}", so it was put back.`,
       )
-      setSaid(`Moved the list "${list.name}" to position ${toIndex + 1} of ${lists.length}.`)
+      setSaid(`Moved the list "${list.name}" to position ${toIndex + 1}.`)
     },
     async deleteList(list) {
       const cards = list.cards.length
@@ -350,7 +324,6 @@ export default function BoardPage() {
         await api.deleteList(list.id)
         change((ls) => ls.filter((l) => l.id !== list.id))
         setSaid(`Deleted the list "${list.name}".`)
-        // Focus the list that took its place, or "Add a list".
         focusSoon(
           () =>
             document.querySelectorAll('.lane-title button')[index] ??
@@ -384,7 +357,7 @@ export default function BoardPage() {
     }
   }
 
-  // ----- render ----------------------------------------------------------------------
+  // ----- page ------------------------------------------------------------------------
 
   if (status === 'loading') return <p className="page-status">Loading board…</p>
   if (status === 'missing' || status === 'failed') {
@@ -441,7 +414,7 @@ export default function BoardPage() {
 
       {notice && (
         <p key={notice.n} className="banner board-banner" role="alert">
-          {outOfSync ? `${notice.text} The board may be out of date. ` : `${notice.text} `}
+          {notice.text} {outOfSync && 'The board may be out of date. '}
           {outOfSync ? (
             <button type="button" className="link-button" onClick={load}>
               Reload board

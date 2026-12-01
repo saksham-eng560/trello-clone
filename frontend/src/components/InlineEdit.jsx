@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** A text field that saves on Enter or when focus leaves, and cancels on Escape.
- * Blank or unchanged text cancels instead of saving. `onDone(byKey)` says whether a
- * key closed it (Enter or Escape), so the caller can put focus back where editing
- * began; when focus simply moved elsewhere, it is left there. */
+/** A text box for renaming: Enter or clicking away saves, Escape cancels.
+ * onDone(byKey) tells the caller whether a key closed it, to put focus back. */
 export default function InlineEdit({ value, label, maxLength, onSave, onDone, className = '' }) {
   const [text, setText] = useState(value)
   const input = useRef(null)

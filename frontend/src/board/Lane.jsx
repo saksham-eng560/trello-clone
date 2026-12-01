@@ -12,7 +12,7 @@ import { cardKey, listKey } from './moves.js'
 export default function Lane({ list, index, lists, actions, dragDisabled }) {
   const [renaming, setRenaming] = useState(false)
   const titleButton = useRef(null)
-  // The card area is a drop target too, so an empty list can still receive cards.
+  // The card area is a drop target, so cards can be dropped into an empty list.
   const { setNodeRef, isOver } = useDroppable({ id: listKey(list.id) })
   const titleId = `lane-title-${list.id}`
   const count = list.cards.length

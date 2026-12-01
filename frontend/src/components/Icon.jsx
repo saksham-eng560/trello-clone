@@ -5,7 +5,7 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
 }
 
-/** Decorative stroke icon; the button around it carries the accessible name. */
+/** A small icon. The button around it has the label. */
 export default function Icon({ name }) {
   return (
     <svg

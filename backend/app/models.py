@@ -1,10 +1,7 @@
-"""Tables: users -> boards -> lists -> cards, plus sessions (one per logged-in browser).
+"""Database tables: users -> boards -> lists -> cards, plus sessions and rate limits.
 
-``position`` orders siblings (lists within a board, cards within a list) and is
-always dense: 0..n-1. See app/ordering.py. The (parent, position) uniqueness is
-DEFERRABLE so a transaction may shift neighbours through a temporary duplicate;
-Postgres checks it at COMMIT.
-"""
+`position` is the order inside the parent, always 0..n-1 (see ordering.py). The
+unique (parent, position) check runs at commit, so neighbours can be shifted freely."""
 
 from datetime import datetime
 
@@ -27,8 +24,7 @@ class User(Base):
 
 
 class UserSession(Base):
-    """A logged-in browser. Only the SHA-256 of the cookie's token is stored, so a
-    copy of this table cannot be used to log in."""
+    """A logged-in browser. Stores only the SHA-256 of the cookie's token."""
 
     __tablename__ = "sessions"
 
@@ -39,8 +35,7 @@ class UserSession(Base):
 
 
 class RateLimit(Base):
-    """One client's current window for one limit (see app/ratelimit.py). In the database,
-    not in memory, because every serverless instance must see the same count."""
+    """One client's attempt count for one limit (see ratelimit.py)."""
 
     __tablename__ = "rate_limits"
 

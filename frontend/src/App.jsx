@@ -38,8 +38,7 @@ function NotFound() {
   )
 }
 
-/** After moving to another page (not on the first load), put focus on the new page's
- * heading, as a full page load would, so screen readers announce where you are. */
+/** After changing page, focus the new page's heading so screen readers announce it. */
 function useFocusHeadingOnNavigate() {
   const { pathname } = useLocation()
   const firstLoad = useRef(true)
@@ -48,7 +47,7 @@ function useFocusHeadingOnNavigate() {
       firstLoad.current = false
       return
     }
-    // The board page fetches its data first; try again briefly until a heading shows.
+    // The board page loads its data first, so keep checking for a moment.
     let tries = 0
     const timer = setInterval(() => {
       const heading = document.querySelector('main h1')

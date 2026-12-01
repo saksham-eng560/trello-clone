@@ -1,8 +1,4 @@
-"""Request and response bodies.
-
-Input models forbid unknown fields, so a typo such as {"listId": 3} is a 422
-instead of a silent no-op. Text is trimmed; blank text is rejected.
-"""
+"""Request and response bodies. Unknown fields are rejected and text is trimmed."""
 
 from typing import Annotated, Self
 
@@ -11,8 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.models import EMAIL_MAX, NAME_MAX, TITLE_MAX
 
-# Ids are 32-bit INTEGER columns. A larger number cannot match a row, and Postgres
-# rejects the comparison outright (a 500), so refuse it up front with a 422.
+# Ids are 32-bit in Postgres; anything bigger would crash the query, so reject it.
 INT32_MAX = 2**31 - 1
 Id = Annotated[int, Field(ge=1, le=INT32_MAX)]
 IdPath = Annotated[int, Path(ge=1, le=INT32_MAX)]

@@ -3,10 +3,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
 from app import ordering
-from app.access import own_board
+from app.access import not_found, own_board
 from app.auth import CurrentUser
 from app.db import SessionDep
-from app.errors import not_found
 from app.models import Board, BoardList
 from app.schemas import BoardCreate, BoardDetail, BoardOut, BoardUpdate, IdPath
 
@@ -51,9 +50,8 @@ def rename_board(board_id: IdPath, body: BoardUpdate, user: CurrentUser, session
 @router.delete("/{board_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_board(board_id: IdPath, user: CurrentUser, session: SessionDep):
     own_board(session, user, board_id)
-    # Take the board, then its lists in id order (see app/ordering.py), before
-    # ON DELETE CASCADE removes them. Left to itself the cascade would lock the lists
-    # in storage order and could deadlock with a concurrent card move.
+    # Lock the board and its lists in id order first (see ordering.py), so the
+    # cascade delete can't deadlock with a card move.
     if not ordering.lock_rows(session, Board, [board_id]):
         raise not_found("Board", board_id)
     ordering.lock_children(session, BoardList.board_id, board_id)

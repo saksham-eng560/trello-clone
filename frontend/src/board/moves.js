@@ -1,15 +1,15 @@
-// Board state as the server sends it: lists in order, each with its cards in order.
-// These helpers never mutate; they return a new array of lists.
-//
-// dnd-kit needs ids that are unique across lists AND cards, but both are numbered
-// from 1 in the database, so they are prefixed.
+// Helpers for moving cards and lists. The board state is the server's shape:
+// lists in order, each with its cards in order. Nothing here changes its input.
 
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+
+// dnd-kit needs ids that are unique across lists and cards, so prefix them.
 export const cardKey = (id) => `card-${id}`
 export const listKey = (id) => `list-${id}`
 export const isListKey = (key) => String(key).startsWith('list-')
 export const idFromKey = (key) => Number(String(key).split('-')[1])
 
-/** Index of the list that is `key` (a list key) or contains it (a card key); -1 if none. */
+/** Index of the list that is `key`, or that holds the card `key`. -1 if none. */
 export function listIndexOf(lists, key) {
   if (isListKey(key)) return lists.findIndex((l) => listKey(l.id) === key)
   return lists.findIndex((l) => l.cards.some((c) => cardKey(c.id) === key))
@@ -24,7 +24,7 @@ export function locate(lists, cardId) {
   return null
 }
 
-/** Move a card to `toIndex` of list number `toListIndex` (clamped to the end). */
+/** Move a card to position `toIndex` of the list at `toListIndex`. */
 export function moveCard(lists, cardId, toListIndex, toIndex) {
   const from = locate(lists, cardId)
   if (!from || !lists[toListIndex]) return lists
@@ -39,7 +39,7 @@ export function moveCard(lists, cardId, toListIndex, toIndex) {
   return without.map((l, i) => (i === toListIndex ? { ...l, cards } : l))
 }
 
-/** Move list `listId` to position `toIndex` among the lists (clamped). */
+/** Move a list to position `toIndex`. */
 export function moveList(lists, listId, toIndex) {
   const from = lists.findIndex((l) => l.id === listId)
   if (from === -1) return lists
@@ -48,10 +48,32 @@ export function moveList(lists, listId, toIndex) {
   return [...rest.slice(0, index), lists[from], ...rest.slice(index)]
 }
 
-/** What a drop means for the server: the PATCH body, or null if nothing moved. */
+/** The PATCH body for a card that moved, or null if it ended where it started. */
 export function moveRequest(before, after, cardId) {
   const was = locate(before, cardId)
   const now = locate(after, cardId)
   if (!was || !now || (was.listId === now.listId && was.index === now.index)) return null
   return { list_id: now.listId, position: now.index }
+}
+
+/** Arrow keys while a card is lifted: up/down within the list (dnd-kit's default),
+ * left/right jump to the next list, even an empty one. */
+export function laneKeyboardCoordinates(event, args) {
+  const { collisionRect, droppableRects, droppableContainers } = args.context
+  if ((event.code !== 'ArrowLeft' && event.code !== 'ArrowRight') || !collisionRect) {
+    return sortableKeyboardCoordinates(event, args)
+  }
+  event.preventDefault()
+  const lanes = droppableContainers
+    .getEnabled()
+    .filter((container) => isListKey(container.id))
+    .map((container) => droppableRects.get(container.id))
+    .filter(Boolean)
+    .sort((a, b) => a.left - b.left)
+  const centre = collisionRect.left + collisionRect.width / 2
+  const current = lanes.findIndex((rect) => centre >= rect.left && centre <= rect.right)
+  if (current === -1) return undefined
+  const target = lanes[current + (event.code === 'ArrowRight' ? 1 : -1)]
+  if (!target) return undefined
+  return { x: target.left + (target.width - collisionRect.width) / 2, y: target.top + 4 }
 }

@@ -11,14 +11,13 @@ from app.routers import auth, boards, cards, lists
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # v1 has no migrations: create missing tables at startup (never alters existing ones).
+    # No migrations yet: create any missing tables on startup.
     Base.metadata.create_all(engine)
     yield
     engine.dispose()
 
 
-# Everything the server answers lives under /api, so the React app (Day 2) can own
-# every other path without route collisions.
+# All API routes live under /api; every other path belongs to the React app.
 app = FastAPI(
     title="Trello Clone API",
     lifespan=lifespan,
@@ -44,23 +43,19 @@ api.include_router(cards.router)
 
 @api.get("/health", tags=["meta"])
 def health():
-    """Liveness only. Deliberately does not touch the database, so uptime pings
-    do not keep Neon's free compute awake."""
+    """Doesn't touch the database, so health checks don't keep Neon awake."""
     return {"status": "ok"}
 
 
 app.include_router(api)
 
 
-FRONTEND_DIST = Path(__file__).resolve().parents[1] / "dist"  # built by frontend/
+FRONTEND_DIST = Path(__file__).resolve().parents[1] / "dist"  # `npm run build` output
 
 
 def serve_frontend(app: FastAPI, directory: Path) -> None:
-    """Serve the React build (``npm run build`` in frontend/) as low-priority routes:
-    every API route matches first. A browser page load of an unknown path gets
-    index.html, so client routes like /boards/3 survive a reload; a fetch() to an
-    unknown /api path still gets a JSON 404. Skipped when there is no build (the
-    test suite and API-only development), so the API never depends on Node."""
+    """Serve the React build. API routes always match first; any other page loads
+    index.html, so /boards/3 works after a refresh. Skipped if there is no build."""
     if directory.is_dir():
         app.frontend("/", directory=directory)
 

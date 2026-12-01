@@ -1,25 +1,14 @@
-"""Dense ordering of siblings: lists within a board, cards within a list.
+"""Keeping lists and cards in order.
 
-Siblings always hold positions 0..n-1. Clients send a target *index* (what a
-drag-and-drop library reports); these helpers shift the neighbours to open or
-close a gap, so the client never has to know or invent position values.
+Positions are always 0..n-1. The client sends the index it wants (what drag and drop
+gives), and these helpers shift the neighbours to make or close the gap.
 
-Concurrency: before shifting anything, a request locks rows with SELECT ... FOR
-UPDATE so that two requests on the same board or list run one after the other
-instead of interleaving their shifts. One rule keeps deadlocks out:
+Two requests editing the same list must not interleave, so writes first lock rows
+with SELECT ... FOR UPDATE, always in id order (card writes lock their lists; list
+writes lock the board and all its lists). Same order everywhere = no deadlocks.
 
-* Card writes lock the list row(s) they touch, in id order.
-* List writes lock the board row, then *every* list row of that board, in id
-  order, because shifting list positions updates (and so locks) those rows too.
-  Left to the UPDATE, they would be locked in storage order and could cross a
-  card move holding the same rows in id order.
-
-So list rows are always taken in ascending id, and cards are only touched while
-their list's row is held. Tests: tests/test_invariants.py (mutation-checked).
-
-Functions take the parent foreign-key column, e.g. ``Card.list_id``, and derive
-the model from it, so the same code orders both lists and cards.
-"""
+The functions take the parent column (e.g. `Card.list_id`), so the same code works
+for both lists and cards."""
 
 from collections.abc import Iterable
 

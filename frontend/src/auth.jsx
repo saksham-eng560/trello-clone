@@ -8,8 +8,7 @@ const AuthContext = createContext(null)
 export function AuthProvider({ children }) {
   // undefined: still asking the server; null: logged out; object: the user.
   const [user, setUser] = useState(undefined)
-  // Set when the user logs out on purpose. Then the login page must not send the next
-  // person back to the page the last one was on (only an expired session should).
+  // True after a deliberate logout, so the next login doesn't return to the old page.
   const [loggedOut, setLoggedOut] = useState(false)
 
   useEffect(() => {
@@ -47,8 +46,7 @@ export function useAuth() {
   return useContext(AuthContext)
 }
 
-/** Shows its children only to a logged-in user. Anyone else goes to /login, and after
- * an expired session comes back to the same page once logged in again. */
+/** Only for logged-in users; everyone else goes to /login. */
 export function RequireAuth({ children }) {
   const { user, loggedOut } = useAuth()
   const location = useLocation()

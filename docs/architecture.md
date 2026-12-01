@@ -28,14 +28,14 @@ sessions and rate-limit counters are rows in Postgres.
 | `backend/app/schemas.py` | Request/response bodies, validation limits |
 | `backend/app/ordering.py` | Dense positions, moves, gap closing, row locking (no HTTP code) |
 | `backend/app/auth.py` | Password hashing (Argon2id), sessions, the session cookie, `CurrentUser` dependency |
-| `backend/app/access.py` | Ownership lookups: `own_board`, `own_list`, `own_card` (other users' data → 404) |
+| `backend/app/access.py` | Ownership lookups `own_board`, `own_list`, `own_card` (other users' data → 404), plus the 404/409 helpers |
 | `backend/app/ratelimit.py` | Per-client limits counted in Postgres, keyed on the client IP (login, signup; AI on Day 3) |
 | `backend/app/routers/*.py` | HTTP endpoints: validate, check ownership, lock, call `ordering`, commit |
 | `backend/tests/` | 166 tests against a real Postgres (see Testing) |
 | `frontend/src/api.js` | The only place that talks to the API: relative `/api` URLs, both error shapes normalised, a 401 on a data call means "logged out" |
 | `frontend/src/auth.jsx` | Who is logged in (asks `/api/auth/me` on load); `RequireAuth` sends everyone else to `/login` and back |
 | `frontend/src/pages/` | Log in / sign up, the boards ledger, the board page |
-| `frontend/src/board/` | Lanes, cards, drag and drop: `moves.js` (pure board-state functions, unit-tested), `keyboard.js` (arrow keys between lists) |
+| `frontend/src/board/` | Lanes, cards, drag and drop: `moves.js` (moving cards and lists, unit-tested; also the arrow-key handling) |
 | `frontend/src/components/` | Inline edit, add forms, the list menu, icons |
 | `frontend/src/styles.css` | The whole look: tokens, layout, focus, small screens, reduced motion |
 

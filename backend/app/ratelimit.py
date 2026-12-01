@@ -1,10 +1,7 @@
-"""Per-client attempt limits, counted in Postgres.
+"""Rate limits for login and signup, counted in Postgres.
 
-On Vercel the app runs as several short-lived instances. A counter kept in memory would
-be per instance: a client would get the limit once per instance, and every deploy would
-reset it. So each (limit, client) pair has one row in the shared database holding its
-current window. Used on login and signup now, and for the AI endpoints on Day 3.
-"""
+Vercel can run several copies of the app at once, so a counter in memory would give
+each copy its own limit. One database row per (limit, client) is shared by all."""
 
 import math
 import time
@@ -16,10 +13,8 @@ from app.db import engine
 
 
 def client_ip(request: Request) -> str:
-    """Vercel replaces X-Forwarded-For with the client's address (it does not pass on
-    what the client sent), so its last entry is the client. Behind proxies that append
-    instead, earlier entries can be typed in by anyone, so never trust the first."""
-    # A client may send several X-Forwarded-For lines; read them all, not just the first.
+    """The last X-Forwarded-For entry is the real client (Vercel sets it); earlier
+    entries can be faked by the client."""
     forwarded = ", ".join(request.headers.getlist("x-forwarded-for"))
     if forwarded:
         return forwarded.split(",")[-1].strip()
@@ -27,13 +22,12 @@ def client_ip(request: Request) -> str:
 
 
 def _now() -> float:
-    """Unix time; tests replace it to move the window on without waiting."""
+    """Current time. Tests replace this to fast-forward the clock."""
     return time.time()
 
 
-# Start a window at the client's first attempt, or count one more attempt in it. A
-# window older than :window starts over. One statement, so concurrent requests (on any
-# instance) are counted exactly, and it works through PgBouncer in transaction mode.
+# Count one attempt, starting a new window if the old one has expired. A single
+# statement, so simultaneous requests are counted exactly.
 _HIT = text(
     """
     INSERT INTO rate_limits AS r (bucket, started, hits) VALUES (:bucket, :now, 1)
@@ -44,8 +38,7 @@ _HIT = text(
     """
 )
 
-# Remove up to 100 windows that ended over an hour ago. SKIP LOCKED: never wait for a
-# row another request is using, so two clean-ups cannot deadlock each other.
+# Delete old rows (over an hour). SKIP LOCKED so two clean-ups never block each other.
 _TIDY = text(
     """
     DELETE FROM rate_limits WHERE bucket IN (
@@ -57,14 +50,12 @@ _TIDY = text(
 
 
 def limit(name: str, attempts: int, window: int = 60):
-    """A route dependency: allow ``attempts`` requests per client per ``window`` seconds,
-    the window starting at the client's first request. Over the limit: 429."""
+    """Route dependency: allow `attempts` requests per client per `window` seconds."""
 
     def check(request: Request) -> None:
         now = _now()
         bucket = f"{name}:{client_ip(request)}"[:100]
-        # Its own transaction, committed before the route runs: a failed login must
-        # still count, even though the route's own work is rolled back.
+        # Own transaction, so a failed login still counts.
         with engine.begin() as conn:
             started, hits = conn.execute(
                 _HIT, {"bucket": bucket, "now": now, "window": window}

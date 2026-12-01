@@ -1,10 +1,9 @@
 from fastapi import APIRouter, Response, status
 
 from app import ordering
-from app.access import own_board, own_list
+from app.access import not_found, own_board, own_list
 from app.auth import CurrentUser
 from app.db import SessionDep
-from app.errors import not_found
 from app.models import Board, BoardList
 from app.schemas import IdPath, ListCreate, ListOut, ListUpdate
 
@@ -12,8 +11,8 @@ router = APIRouter(prefix="/lists", tags=["lists"])
 
 
 def _lock_board_and_reload(session, list_id: int, board_id: int) -> BoardList:
-    """Lock the board and all its lists (see app/ordering.py), then re-read the list:
-    it may have changed or been deleted before we got the locks. Lists never change board."""
+    """Lock the board and its lists, then re-read the list (it may have been deleted
+    while we waited for the locks)."""
     ordering.lock_rows(session, Board, [board_id])
     ordering.lock_children(session, BoardList.board_id, board_id)
     lst = session.get(BoardList, list_id, populate_existing=True)

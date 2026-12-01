@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 import Icon from './Icon.jsx'
 
-/** "Add a card" / "Add a list": a button that opens a one-field form. The form
- * stays open after adding, so several items can be typed in a row. Closing it with
- * Escape or Cancel puts focus back on the button. */
+/** "Add a card" / "Add a list": a button that opens a small form. It stays open
+ * after adding, so you can type several in a row. */
 export default function AddForm({ triggerLabel, fieldLabel, submitLabel, maxLength, onAdd }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
